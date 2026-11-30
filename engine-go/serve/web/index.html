@@ -3,161 +3,109 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>谛听 · 资产测绘控制台</title>
-<script>
-  // 首帧前定主题，避免闪一下默认色板。只留 light/slate 两套，默认纸白（浅色）。
-  // diting-theme.v2 是一次性迁移标记：老用户 localStorage 里存的 slate 是旧默认，不是主动选择，
-  // 用标记把他们迁到新的浅色默认；迁过一次之后完全尊重用户自己点选。
-  try{
-    var t = localStorage.getItem('diting-theme');
-    if (localStorage.getItem('diting-theme.v2') !== '1') { localStorage.setItem('diting-theme.v2', '1'); t = null; }
-    var th = (t === 'light' || t === 'slate') ? t : 'light';
-    document.documentElement.dataset.theme = th;
-    document.documentElement.dataset.artex = (th === 'slate') ? 'dark' : 'light';
-  }catch(e){ document.documentElement.dataset.theme = 'light'; document.documentElement.dataset.artex = 'light'; }
-  // AR TEX 皮肤只认 data-artex（light/dark）。主题切换由 app.js 写 data-theme，
-  // 这里把 data-artex 同步跟上——纯视觉映射，不碰业务逻辑。
-  new MutationObserver(function(){
-    document.documentElement.dataset.artex =
-      document.documentElement.dataset.theme === 'slate' ? 'dark' : 'light';
-  }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
-</script>
+<meta name="color-scheme" content="light">
+<title>谛听 · 外部暴露面答复</title>
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/yata-artex.css">
-<link rel="stylesheet" href="/artex.css">
 </head>
 <body>
-<div class="app">
+<main class="page">
+  <header class="masthead">
+    <div>
+      <p class="eyebrow">DITING · 只读观察</p>
+      <h1>外部暴露面答复</h1>
+      <p class="lede">把当前接口返回的事实整理成一张可追溯的答复卡。</p>
+    </div>
+    <div class="runtime" aria-live="polite">
+      <span class="status-dot" id="aidot" aria-hidden="true"></span>
+      <span id="topmeta">等待数据</span>
+      <span class="version" id="ver" hidden></span>
+    </div>
+  </header>
 
-  <!-- ── 左侧导航 ─────────────────────────────────────────── -->
-  <aside class="rail">
-    <div class="brand">
-      <div class="logo">◈</div>
-      <div class="brand-main">
-        <div class="brand-row">
-          <b>谛听</b><span class="brand-en">Diting</span>
-          <span class="badge" id="ver" hidden></span>
-        </div>
-        <div class="brand-sub">谛听 · 资产测绘控制台</div>
+  <section class="intake" aria-labelledby="intake-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">输入一个锚点</p>
+        <h2 id="intake-title">开始一次只读观察</h2>
+      </div>
+      <span class="scope-note">结果只来自现有接口与任务快照</span>
+    </div>
+    <form id="scanform" class="scanbar" autocomplete="off">
+      <label class="sr-only" for="target">目标域名或 IP</label>
+      <input id="target" placeholder="example.com / 10.0.0.1" spellcheck="false">
+      <button id="gobtn" class="button button-primary" type="submit">开始观察</button>
+      <button id="stopbtn" class="button button-stop" type="button" hidden>停止</button>
+    </form>
+  </section>
+
+  <section class="answer-card" aria-labelledby="answer-title">
+    <div class="section-heading answer-heading">
+      <div>
+        <p class="eyebrow">第一版答复</p>
+        <h2 id="answer-title">现在能确认什么</h2>
+      </div>
+      <span class="status-chip" id="jobstate">未开始</span>
+    </div>
+    <p class="answer-sentence" id="answer-sentence">等待一次观察结果；没有结果时不把线索当成资产。</p>
+    <div class="metrics" id="stats">
+      <article class="metric metric-confirmed">
+        <span class="metric-label">已确认外部资产</span>
+        <strong class="metric-value" id="c-confirmed">0</strong>
+        <span class="metric-note">有直接实测依据的条目</span>
+      </article>
+      <article class="metric metric-reachable">
+        <span class="metric-label">当前可达</span>
+        <strong class="metric-value" id="c-reachable">0</strong>
+        <span class="metric-note">本次观察收到可达响应</span>
+      </article>
+      <article class="metric metric-pending">
+        <span class="metric-label">仅被动线索·待确认</span>
+        <strong class="metric-value" id="c-passive">0</strong>
+        <span class="metric-note">不并入已确认数字</span>
+      </article>
+    </div>
+    <div class="answer-foot">
+      <span id="answer-scope">口径：当前任务已返回的实测条目</span>
+      <span id="answer-time">时间：待确认</span>
+    </div>
+  </section>
+
+  <section class="ledger" aria-labelledby="ledger-title">
+    <div class="section-heading ledger-heading">
+      <div>
+        <p class="eyebrow">事实账本</p>
+        <h2 id="ledger-title">资产与目击</h2>
+      </div>
+      <span class="ledger-hint">点开一行查看来源、时间和原始响应摘要</span>
+    </div>
+    <div class="ledger-tools">
+      <div class="tabs" id="tabs" role="tablist" aria-label="事实类型">
+        <button class="tab active" type="button" data-tab="all">全部</button>
+        <button class="tab" type="button" data-tab="host">主机</button>
+        <button class="tab" type="button" data-tab="port">端口</button>
+        <button class="tab" type="button" data-tab="path">路径</button>
+        <button class="tab" type="button" data-tab="api">API</button>
+      </div>
+      <label class="filter-label" for="filter">筛选</label>
+      <input id="filter" class="filter" placeholder="名称、来源或状态" spellcheck="false">
+    </div>
+    <div class="asset-list" id="tablewrap">
+      <div class="empty-state">
+        <strong>还没有目击记录</strong>
+        <span>开始观察后，每条资产都能展开查看依据；没有证据的条目标记为待确认。</span>
       </div>
     </div>
+  </section>
 
-    <nav class="nav">
-      <button class="nav-item active" data-jump="stats">总览</button>
-      <button class="nav-item" data-jump="coverage">覆盖矩阵</button>
-      <button class="nav-item" data-jump="assets">资产明细</button>
-      <button class="nav-item" data-jump="ai">AI 研判</button>
-    </nav>
-
-    <div class="rail-sec">
-      <div class="rail-h">任务 <span id="jobcount">0</span></div>
-      <div class="joblist" id="joblist"></div>
+  <footer class="receipt">
+    <div>
+      <span class="eyebrow">本地记录</span>
+      <p id="receipt-text">本页只展示接口返回的结果。待确认不等于不存在。</p>
+      <p class="receipt-path" id="outdir">—</p>
     </div>
-
-    <div class="theme-switch" id="themeswitch" role="group" aria-label="主题切换">
-      <button class="sw" type="button" data-theme-set="slate" title="石墨 · 深色" aria-label="石墨深色主题">
-        <i style="background:#0e1013;border:1px solid #3a4657"></i><span class="sw-t">石墨</span>
-      </button>
-      <button class="sw" type="button" data-theme-set="light" title="纸白 · 浅色" aria-label="纸白浅色主题">
-        <i style="background:#f4f6f8;border:1px solid #c9ced6"></i><span class="sw-t">纸白</span>
-      </button>
-    </div>
-
-    <div class="rail-foot">
-      <span class="dot" id="aidot"></span>
-      <span id="aistate">AI 检查中…</span>
-    </div>
-  </aside>
-
-  <!-- ── 主区 ─────────────────────────────────────────────── -->
-  <main class="main">
-    <header class="topbar">
-      <form id="scanform" class="scanbar" autocomplete="off">
-        <svg class="scan-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-        <input id="target" placeholder="目标域名或 IP —— example.com / 10.0.0.1" spellcheck="false">
-        <button id="gobtn" class="btn-primary" type="submit">开始测绘</button>
-        <button id="stopbtn" class="btn-stop" type="button" hidden>停止</button>
-      </form>
-      <div class="topmeta"><span id="topmeta">就绪</span></div>
-    </header>
-
-    <section class="stats" id="stats">
-      <div class="stat"><div class="stat-k">子域</div><div class="stat-v" id="c-subs">0</div><div class="stat-s" id="s-subs">待测绘</div></div>
-      <div class="stat"><div class="stat-k">开放端口</div><div class="stat-v" id="c-ports">0</div><div class="stat-s" id="s-ports">待扫描</div></div>
-      <div class="stat"><div class="stat-k">敏感路径</div><div class="stat-v" id="c-paths">0</div><div class="stat-s" id="s-paths">待探测</div></div>
-      <div class="stat"><div class="stat-k">API 命中</div><div class="stat-v" id="c-apis">0</div><div class="stat-s" id="s-apis">待探测</div></div>
-      <div class="stat"><div class="stat-k">指纹</div><div class="stat-v" id="c-finger">0</div><div class="stat-s" id="s-finger">待识别</div></div>
-    </section>
-
-    <!-- 覆盖矩阵：目标 × 检查类型，回答「这块资产测了没有」；未跑 = 盲区，最醒目 -->
-    <section class="panel cov-panel" id="coverage" aria-label="覆盖矩阵">
-      <div class="panel-h">
-        <h2>覆盖矩阵</h2>
-        <span class="chip" id="cov-sum" title="读 out/ 产物汇总，不触发扫描">—</span>
-        <button class="btn-ghost" id="cov-refresh" type="button">刷新</button>
-      </div>
-      <div class="cov-legend">
-        <span class="cov-lg"><i class="cov-sw missing"></i>未跑 · 盲区</span>
-        <span class="cov-lg"><i class="cov-sw empty"></i>已跑无命中</span>
-        <span class="cov-lg"><i class="cov-sw hits"></i>命中 N</span>
-        <span class="cov-lg cov-lg-note">基线列 k/8 · 琥珀点 = 基线还有项未跑</span>
-      </div>
-      <div class="cov-wrap" id="covwrap">
-        <div class="table-empty">加载覆盖数据…</div>
-      </div>
-    </section>
-
-    <div class="grid">
-      <section class="panel console-panel">
-        <div class="panel-h">
-          <h2>执行流水线</h2>
-          <span class="chip" id="jobstate">空闲</span>
-        </div>
-        <div class="steps" id="steps"><div class="steps-empty">还没有任务。填个目标开始，或在终端直接跑：<code class="steps-cmd">diting all -t example.com</code></div></div>
-        <pre class="console" id="console"></pre>
-        <div class="console-foot">
-          <span class="cf-k">产物目录</span>
-          <span class="cf-v" id="outdir" title="">—</span>
-          <button class="btn-ghost" id="reportbtn" type="button" hidden>导出报告</button>
-        </div>
-      </section>
-
-      <section class="panel ai-panel" id="ai">
-        <div class="panel-h">
-          <h2>AI 研判</h2>
-          <span class="chip ai-chip">AI 推断 · 非实测</span>
-          <button id="aibtn" class="btn-ghost" type="button">一键研判</button>
-        </div>
-        <div class="ai-body" id="aibody">
-          <div class="ai-empty">
-            <div class="ai-empty-t">跑完一次测绘后，点「一键研判」</div>
-            <div class="ai-empty-s">AI 只看实测结果，按可利用性排序，并给出下一步补测动作。</div>
-          </div>
-        </div>
-        <form id="askform" class="askbar" autocomplete="off">
-          <input id="askq" placeholder="追问：哪个端口最值得先打？">
-          <button class="btn-ghost" type="submit">问</button>
-        </form>
-      </section>
-    </div>
-
-    <section class="panel assets-panel" id="assets">
-      <div class="panel-h">
-        <h2>资产明细</h2>
-        <div class="tabs" id="tabs">
-          <button class="tab active" data-tab="ports">端口</button>
-          <button class="tab" data-tab="paths">路径</button>
-          <button class="tab" data-tab="apis">API</button>
-          <button class="tab" data-tab="subs">子域</button>
-        </div>
-        <input id="filter" class="filter" placeholder="过滤…" spellcheck="false">
-      </div>
-      <div class="table-wrap" id="tablewrap">
-        <div class="table-empty">还没有结果。跑完一次测绘后，端口 / 路径 / API / 子域会按标签分页列在这里。</div>
-      </div>
-    </section>
-  </main>
-</div>
+    <button class="button button-secondary" id="reportbtn" type="button" hidden>打开本地报告</button>
+  </footer>
+</main>
 <script src="/app.js"></script>
 </body>
 </html>

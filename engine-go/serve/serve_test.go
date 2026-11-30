@@ -182,6 +182,17 @@ func TestHandlers(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
 		t.Errorf("首页 Content-Type = %s", ct)
 	}
+	html := rec.Body.String()
+	for _, keyword := range []string{"已确认外部资产", "当前可达", "仅被动线索·待确认", "目击", "待确认"} {
+		if !strings.Contains(html, keyword) {
+			t.Errorf("首页缺少暴露面答复卡关键词 %q", keyword)
+		}
+	}
+	for _, removed := range []string{"覆盖矩阵", "AI 研判", "主题切换"} {
+		if strings.Contains(html, removed) {
+			t.Errorf("首页仍暴露已移除的控制台入口 %q", removed)
+		}
+	}
 	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
 		t.Errorf("本地页面必须禁缓存，实际 %q", cc)
 	}

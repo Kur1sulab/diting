@@ -1,5 +1,4 @@
-/* Diting 控制台前端 —— 纯原生 JS，无外部依赖。
-   数据全部来自后端实测结果；AI 输出单独标注，不与实测混排。 */
+/* Diting answer card. Dynamic values are escaped before HTML insertion. */
 (() => {
   'use strict';
 
@@ -7,448 +6,459 @@
   const state = {
     env: null,
     jobs: [],
-    cur: null,        // 当前任务快照
-    tab: 'ports',
+    cur: null,
+    assets: [],
+    tab: 'all',
     filter: '',
     es: null,
     logs: [],
   };
 
-  // ── 中文映射：界面绝不泄漏英文枚举值 ──────────────────────────
-  const JOB_STATUS = { queued: '排队中', running: '执行中', done: '已完成', failed: '失败', stopped: '已停止' };
-  const STEP_STATUS = { pending: '待执行', running: '执行中', done: '已完成', failed: '失败', skipped: '跳过' };
-  const RISK = { high: '高危', medium: '中危', low: '低危', info: '信息' };
-  const VERDICT = {
-    open: '可访问', exists: '存在', leak: '泄漏', backup: '备份文件', listable: '可列目录',
-    swagger: '接口文档', debug: '调试信息', git: '源码泄漏', env: '配置泄漏', soft404: '软 404',
-    normal: '正常', sensitive: '敏感', unauthorized: '未授权', ok: '正常',
+  const JOB_STATUS = {
+    queued: '排队中',
+    running: '观察中',
+    done: '已完成',
+    failed: '失败',
+    stopped: '已停止',
   };
-  const cjk = (map, v, dflt = '—') => {
-    if (v === null || v === undefined || v === '') return dflt;
-    return map[String(v).toLowerCase()] || String(v);
-  };
+  const safeTabs = new Set(['all', 'host', 'port', 'path', 'api']);
+  const safeStatuses = new Set(['queued', 'running', 'done', 'failed', 'stopped']);
 
-  // ── 工具 ───────────────────────────────────────────────────
-  const esc = (s) => String(s === null || s === undefined ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const esc = (value) => String(value === null || value === undefined ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
-  const clip = (s, n = 42) => {
-    const t = String(s === null || s === undefined ? '' : s);
-    return t.length > n ? t.slice(0, n) + '…' : t;
+  const text = (value, fallback = '') => {
+    if (value === null || value === undefined || value === '') return fallback;
+    return String(value);
   };
 
-  const td = (v, opts = {}) => {
-    const raw = v === null || v === undefined || v === '' ? '—' : String(v);
-    const isChip = opts.chip;
-    const body = isChip ? chip(raw, opts.tone) : esc(clip(raw, opts.n || 46));
-    const cls = opts.cls ? ` class="${opts.cls}"` : '';
-    const title = raw.length > 18 ? ` title="${esc(raw)}"` : '';
-    return `<td${cls}${title}>${body}</td>`;
+  const clip = (value, max = 800) => {
+    const valueText = text(value);
+    return valueText.length > max ? valueText.slice(0, max) + '…' : valueText;
   };
 
-  const chip = (text, tone = '') => `<span class="tag ${tone}">${esc(text)}</span>`;
-
-  const fmtMs = (ms) => {
-    if (!ms && ms !== 0) return '';
-    if (ms < 1000) return ms + 'ms';
-    if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
-    return Math.floor(ms / 60000) + 'm' + Math.round((ms % 60000) / 1000) + 's';
+  const number = (value) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
   };
 
-  const hhmmss = (ts) => {
-    const d = new Date(ts);
-    return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+  const formatDuration = (ms) => {
+    if (!Number.isFinite(Number(ms)) || Number(ms) < 0) return '';
+    const value = Number(ms);
+    if (value < 1000) return `${Math.round(value)}ms`;
+    if (value < 60000) return `${(value / 1000).toFixed(1)}s`;
+    return `${Math.floor(value / 60000)}m${Math.round((value % 60000) / 1000)}s`;
   };
 
-  // ── 极简 Markdown 渲染（仅标题/列表/加粗/行内码/引用）─────────
-  function renderMD(md) {
-    const lines = String(md || '').split(/\r?\n/);
-    const out = [];
-    let inList = false;
-    const inline = (s) => esc(s)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>');
-    const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
-    for (const raw of lines) {
-      const line = raw.replace(/\s+$/, '');
-      if (!line.trim()) { closeList(); continue; }
-      const h = line.match(/^(#{1,6})\s+(.*)$/);
-      if (h) { closeList(); out.push(`<h3>${inline(h[2])}</h3>`); continue; }
-      if (/^>\s?/.test(line)) { closeList(); out.push(`<blockquote>${inline(line.replace(/^>\s?/, ''))}</blockquote>`); continue; }
-      const li = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
-      if (li) {
-        if (!inList) { out.push('<ul>'); inList = true; }
-        out.push(`<li>${inline(li[1])}</li>`);
-        continue;
-      }
-      closeList();
-      out.push(`<p>${inline(line)}</p>`);
-    }
-    closeList();
-    return out.join('');
-  }
+  const formatTime = (value) => {
+    if (!value) return '待确认';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '待确认';
+    const pad = (part) => String(part).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  };
 
-  // ── 后端交互 ───────────────────────────────────────────────
-  async function api(path, opts = {}) {
-    const res = await fetch(path, {
+  const jobTime = (job) => formatTime(job && (job.ended || job.created));
+  const statusText = (status) => JOB_STATUS[status] || text(status, '未开始');
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
       headers: { 'Content-Type': 'application/json' },
-      ...opts,
+      ...options,
     });
-    const text = await res.text();
+    const raw = await response.text();
     let body = null;
-    try { body = text ? JSON.parse(text) : null; } catch { body = { error: text }; }
-    if (!res.ok) throw new Error((body && body.error) || `HTTP ${res.status}`);
+    try { body = raw ? JSON.parse(raw) : null; } catch { body = { error: raw }; }
+    if (!response.ok) throw new Error((body && body.error) || `HTTP ${response.status}`);
     return body;
   }
 
-  // ── 启动 ───────────────────────────────────────────────────
+  function setRuntime(status, label) {
+    const dot = $('aidot');
+    const safeStatus = safeStatuses.has(status) ? status : '';
+    dot.className = `status-dot ${safeStatus}`;
+    $('topmeta').textContent = label;
+    const chip = $('jobstate');
+    chip.className = `status-chip ${safeStatus}`;
+    chip.textContent = label;
+  }
+
+  function updateVersion() {
+    const version = $('ver');
+    if (!version || !state.env || !state.env.version) return;
+    version.textContent = state.env.version;
+    version.title = `${text(state.env.platform)} · ${text(state.env.go)}`;
+    version.hidden = false;
+  }
+
   async function boot() {
     try {
       state.env = await api('/api/env');
-      const v = $('ver');
-      if (state.env.version) {
-        v.textContent = state.env.version;
-        v.title = `diting ${state.env.version} · ${state.env.platform} · ${state.env.go}`;
-        v.hidden = false;
-      }
-      const ai = state.env.ai || {};
-      const dot = $('aidot');
-      if (ai.ready) {
-        dot.className = 'dot ready';
-        $('aistate').textContent = `AI 就绪 · ${clip(ai.model, 22)}`;
-        $('aistate').title = `${ai.model} @ ${ai.base}`;
-      } else {
-        dot.className = 'dot off';
-        $('aistate').textContent = 'AI 未配置';
-        $('aistate').title = ai.note || '';
-        $('aibtn').disabled = true;
-        $('askq').disabled = true;
-      }
-      $('topmeta').textContent = `${state.env.platform} · diting ${state.env.version || ''}`;
-    } catch (e) {
-      $('topmeta').textContent = '后端未连接';
+      updateVersion();
+    } catch {
+      setRuntime('failed', '后端未连接');
     }
     await refreshJobs();
-    await loadCoverage();
-    syncStatsIdle();
+    if (!state.cur) renderIdle();
   }
 
   async function refreshJobs() {
     try {
-      const r = await api('/api/jobs');
-      state.jobs = r.jobs || [];
-      renderJobList();
-      if (!state.cur && state.jobs.length) selectJob(state.jobs[0].id);
-    } catch { /* 忽略 */ }
-  }
-
-  function renderJobList() {
-    $('jobcount').textContent = state.jobs.length;
-    const box = $('joblist');
-    if (!state.jobs.length) {
-      box.innerHTML = '<div class="table-empty" style="padding:14px 6px">还没有任务</div>';
-      return;
+      const response = await api('/api/jobs');
+      state.jobs = Array.isArray(response && response.jobs) ? response.jobs : [];
+      if (!state.cur && state.jobs.length) await selectJob(state.jobs[0].id);
+    } catch {
+      if (!state.cur) renderIdle();
     }
-    box.innerHTML = state.jobs.map((j) => `
-      <div class="jobitem ${state.cur && state.cur.id === j.id ? 'active' : ''}" data-id="${esc(j.id)}">
-        <div class="jobitem-t">${esc(j.target)}</div>
-        <div class="jobitem-m">
-          <span class="dot ${esc(j.status)}"></span>
-          <span>${esc(cjk(JOB_STATUS, j.status))}</span>
-          <span>·</span>
-          <span>${esc(fmtMs(j.elapsed_ms))}</span>
-        </div>
-      </div>`).join('');
-    box.querySelectorAll('.jobitem').forEach((el) => {
-      el.onclick = () => selectJob(el.dataset.id);
-    });
   }
 
   async function selectJob(id) {
-    if (state.es) { state.es.close(); state.es = null; }
-    state.logs = [];
-    $('console').innerHTML = '';
+    if (!id) return;
+    if (state.es) {
+      state.es.close();
+      state.es = null;
+    }
     state.cur = await api('/api/jobs/' + encodeURIComponent(id));
+    state.logs = Array.isArray(state.cur.logs) ? state.cur.logs.slice() : [];
     renderAll();
     subscribe(id);
   }
 
   function subscribe(id) {
-    const es = new EventSource('/api/jobs/' + encodeURIComponent(id) + '/events');
-    state.es = es;
-    es.onmessage = (ev) => {
-      let e;
-      try { e = JSON.parse(ev.data); } catch { return; }
-      if (e.type === 'log' && e.log) {
-        state.logs.push(e.log);
-        appendLog(e.log);
-      } else if (e.type === 'job' && e.job) {
-        state.cur = e.job;
-        state.logs = e.job.logs || state.logs;
-        renderAll(true);
-        if (['done', 'failed', 'stopped'].includes(e.job.status)) {
+    const source = new EventSource('/api/jobs/' + encodeURIComponent(id) + '/events');
+    state.es = source;
+    source.onmessage = (event) => {
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (message.type === 'log' && message.log) {
+        state.logs.push(message.log);
+        if (state.logs.length > 4000) state.logs.shift();
+      }
+      if (message.type === 'step' && message.step && state.cur) {
+        const current = Array.isArray(state.cur.steps) ? state.cur.steps : [];
+        const index = current.findIndex((step) => step.key === message.step.key);
+        if (index >= 0) current[index] = message.step;
+        else current.push(message.step);
+        state.cur.steps = current;
+        renderStatus(state.cur);
+      }
+      if (message.type === 'job' && message.job) {
+        state.cur = message.job;
+        state.logs = Array.isArray(state.cur.logs) ? state.cur.logs.slice() : state.logs;
+        renderAll();
+        if (['done', 'failed', 'stopped'].includes(state.cur.status)) {
           refreshJobs();
-          loadCoverage();
-          setTimeout(() => { if (state.es === es) { es.close(); state.es = null; } }, 600);
+          window.setTimeout(() => {
+            if (state.es === source) {
+              source.close();
+              state.es = null;
+            }
+          }, 600);
         }
-      } else if (e.type === 'ai' && e.ai && state.cur) {
-        state.cur.ai = e.ai;
-        renderAI();
       }
+      // Other event types remain consumable without adding a first-screen control.
+      if (message.type === 'ai' && message.ai && state.cur) state.cur.ai = message.ai;
     };
-    es.onerror = () => { /* EventSource 自动重连；后端关流时静默 */ };
+    source.onerror = () => { /* EventSource handles reconnects. */ };
   }
 
-  // ── 渲染 ───────────────────────────────────────────────────
-  function renderAll(withLogs) {
-    const j = state.cur;
-    if (!j) return;
-    const st = ['done', 'failed', 'stopped'].includes(j.status);
-    $('jobstate').textContent = cjk(JOB_STATUS, j.status);
-    $('jobstate').className = 'chip ' + j.status;
-    $('topmeta').textContent = `${j.target} · ${cjk(JOB_STATUS, j.status)} · ${fmtMs(j.elapsed_ms)}`;
-    $('gobtn').disabled = j.status === 'running' || j.status === 'queued';
-    $('stopbtn').hidden = !(j.status === 'running' || j.status === 'queued');
-    $('stopbtn').dataset.id = j.id;
-    $('aibtn').disabled = !(state.env && state.env.ai && state.env.ai.ready) || !st || !j.result;
-
-    renderSteps(j.steps || []);
-    renderStats(j);
-    renderTable();
-    renderAI();
-    renderJobList();
-    const outEl = $('outdir');
-    if (outEl) {
-      outEl.textContent = j.out || '—';
-      outEl.title = j.out || '';
-    }
-    $('reportbtn').hidden = !st; // 跑完才给导出
-    if (withLogs) {
-      const c = $('console');
-      c.innerHTML = '';
-      (state.logs || []).forEach(appendLog);
-    }
+  function renderIdle() {
+    state.cur = null;
+    state.assets = [];
+    setRuntime('', '等待数据');
+    $('answer-sentence').textContent = '等待一次观察结果；没有结果时不把线索当成资产。';
+    $('answer-scope').textContent = '口径：当前任务已返回的实测条目';
+    $('answer-time').textContent = '时间：待确认';
+    $('outdir').textContent = '—';
+    $('outdir').title = '';
+    $('reportbtn').hidden = true;
+    $('gobtn').disabled = false;
+    $('stopbtn').hidden = true;
+    renderMetrics();
+    renderAssets();
   }
 
-  function renderSteps(steps) {
-    const box = $('steps');
-    if (!steps.length) {
-      box.innerHTML = '<div class="steps-empty">还没有任务。填个目标开始，或在终端直接跑：<code class="steps-cmd">diting all -t example.com</code></div>';
+  function renderStatus(job) {
+    const status = safeStatuses.has(job.status) ? job.status : '';
+    const activeStep = (job.steps || []).find((step) => step.status === 'running' || step.status === 'queued');
+    const suffix = activeStep && activeStep.name ? ` · ${activeStep.name}` : '';
+    const label = `${text(job.target, '当前任务')} · ${statusText(job.status)}${suffix}`;
+    setRuntime(status, label);
+    $('gobtn').disabled = job.status === 'running' || job.status === 'queued';
+    $('stopbtn').hidden = !(job.status === 'running' || job.status === 'queued');
+    $('stopbtn').dataset.id = text(job.id);
+  }
+
+  function renderAll() {
+    const job = state.cur;
+    if (!job) return renderIdle();
+    renderStatus(job);
+    state.assets = buildAssets(job);
+    renderMetrics();
+    renderAssets();
+    $('answer-scope').textContent = `口径：${text(job.target, '当前任务')} · 当前接口已返回的实测条目`;
+    $('answer-time').textContent = `时间：${jobTime(job)}`;
+    $('outdir').textContent = text(job.out, '—');
+    $('outdir').title = text(job.out);
+    $('reportbtn').hidden = !['done', 'failed', 'stopped'].includes(job.status);
+  }
+
+  function renderMetrics() {
+    const assets = state.assets || [];
+    const confirmed = assets.filter((asset) => asset.confirmed).length;
+    const reachable = assets.filter((asset) => asset.reachable).length;
+    const passive = assets.filter((asset) => asset.passive && !asset.confirmed).length;
+    $('c-confirmed').textContent = String(confirmed);
+    $('c-reachable').textContent = String(reachable);
+    $('c-passive').textContent = String(passive);
+
+    if (!state.cur) {
+      $('answer-sentence').textContent = '等待一次观察结果；没有结果时不把线索当成资产。';
       return;
     }
-    box.innerHTML = steps.map((s) => `
-      <div class="step ${esc(s.status)}" title="${esc(s.msg || '')}">
-        <span class="dot ${esc(s.status)}"></span>
-        <span>${esc(s.name)}</span>
-        ${s.count ? `<span class="step-ms">${s.count}</span>` : ''}
-        ${s.ms ? `<span class="step-ms">${esc(fmtMs(s.ms))}</span>` : ''}
-      </div>`).join('');
+    const at = jobTime(state.cur);
+    const target = text(state.cur.target, '当前目标');
+    $('answer-sentence').textContent = state.cur.status === 'running' || state.cur.status === 'queued'
+      ? `${target} 正在形成答复；当前已返回 ${confirmed} 个有直接实测依据的条目，${passive} 个仅被动线索仍待确认。`
+      : `截至 ${at}，${target} 已返回 ${confirmed} 个有直接实测依据的条目，其中 ${reachable} 个当前可达；${passive} 个仅被动线索仍待确认。`;
   }
 
-  function renderStats(j) {
-    const c = j.counters || {};
-    const set = (id, val, sub) => {
-      // 无值给 0 而不是破折号：一整排「—」会被读成「缺数据」，
-      // 0 读成「测过了，确实没有」，同样真实但更明确（口径见 design-review 反模式）。
-      $('c-' + id).textContent = val === undefined || val === null ? '0' : val;
-      if (sub !== undefined) $('s-' + id).textContent = sub;
-    };
-    const stepOf = (key) => (j.steps || []).find((s) => s.key === key) || {};
-    const isIP = j.kind === 'ip';
-    set('subs', isIP ? '—' : c.subs,
-      isIP ? 'IP 目标，跳过子域'
-        : (c.subs ? `${c.subs} 条（含存活验证）` : cjk(STEP_STATUS, stepOf('subdomain').status, '未开始')));
-
-    const ports = j.result && j.result.ports ? j.result.ports : [];
-    const svc = [...new Set(ports.map((p) => p.service).filter(Boolean))].slice(0, 3).join(' · ');
-    set('ports', c.ports, c.ports ? (svc || '已探测服务') : cjk(STEP_STATUS, stepOf('ports').status, '未开始'));
-
-    set('paths', c.paths, c.paths ? '可疑路径' : cjk(STEP_STATUS, stepOf('paths').status, '未开始'));
-
-    const apis = j.result && j.result.apis ? j.result.apis : [];
-    const hi = apis.filter((a) => a.risk === '高').length;
-    const mid = apis.filter((a) => a.risk === '中').length;
-    set('apis', c.apis, c.apis ? `高危 ${hi} · 中危 ${mid}` : cjk(STEP_STATUS, stepOf('api').status, '未开始'));
-    set('finger', c.finger, c.finger ? (j.result && j.result.finger || []).map((f) => f.name).join(' / ') : '未命中');
-    document.querySelectorAll('.stat').forEach((el) => el.classList.remove('hot'));
-    if (c.ports) document.querySelectorAll('.stat')[1].classList.add('hot');
-    syncStatsIdle();
-  }
-
-  // 空态紧凑条：五卡全 0/— 时收成单行；出现真实计数立即恢复大数字卡。
-  function syncStatsIdle() {
-    const vs = [...document.querySelectorAll('.stat-v')];
-    const idle = vs.length > 0 && vs.every((el) => ['0', '—', ''].includes(el.textContent.trim()));
-    $('stats').classList.toggle('idle', idle);
-  }
-
-  function appendLog(l) {
-    const c = $('console');
-    const near = c.scrollHeight - c.scrollTop - c.clientHeight < 60;
-    const div = document.createElement('div');
-    div.className = 'l';
-    const lvl = l.lvl || 'info';
-    div.innerHTML = `<span class="t">${esc(hhmmss(l.ts))}</span> <span class="${esc(lvl)}">${esc(l.msg)}</span>`;
-    c.appendChild(div);
-    while (c.childElementCount > 2000) c.removeChild(c.firstChild);
-    if (near) c.scrollTop = c.scrollHeight;
-  }
-
-  // ── 资产表 ─────────────────────────────────────────────────
-  function rows() {
-    const j = state.cur;
-    if (!j || !j.result) return { head: [], body: [] };
-    const r = j.result;
-    const f = state.filter.toLowerCase();
-    const match = (vals) => !f || vals.some((v) => String(v === null || v === undefined ? '' : v).toLowerCase().includes(f));
-
-    if (state.tab === 'ports') {
-      const list = (r.ports || []).filter((p) => match([p.port, p.service, p.banner]));
-      return {
-        head: ['端口', '服务', 'Banner'],
-        body: list.map((p) => `<tr>${td(p.port, { cls: 'k' })}${td(p.service)}${td(p.banner, { n: 70 })}</tr>`),
-      };
+  function rawValue(object, keys) {
+    if (!object || typeof object !== 'object') return '';
+    for (const key of keys) {
+      const value = object[key];
+      if (value === null || value === undefined || value === '') continue;
+      if (typeof value === 'object') {
+        try { return JSON.stringify(value); } catch { return ''; }
+      }
+      return String(value);
     }
-    if (state.tab === 'paths') {
-      const list = (r.paths || []).filter((p) => match([p.path, p.status, p.verdict, p.ctype]));
-      return {
-        head: ['路径', '状态', '类型', '大小', '判定'],
-        body: list.map((p) => `<tr>${td(p.path, { cls: 'k' })}${td(p.status)}${td(p.ctype, { n: 26 })}${td(p.size)}${td(cjk(VERDICT, p.verdict, '—'), { chip: true, tone: 'mint' })}</tr>`),
-      };
-    }
-    if (state.tab === 'apis') {
-      const list = (r.apis || []).filter((a) => match([a.path, a.name, a.risk, a.marker]));
-      return {
-        head: ['端点', '名称', '风险', '状态', '证据标记'],
-        body: list.map((a) => `<tr>${td(a.path, { cls: 'k' })}${td(a.name, { n: 30 })}${td(cjk(RISK, a.risk), { chip: true, tone: a.risk === 'high' ? 'danger' : a.risk === 'medium' ? 'warn' : '' })}${td(a.status)}${td(a.marker, { n: 40 })}</tr>`),
-      };
-    }
-    const list = (r.subs || []).filter((s) => match([s.host, (s.ips || []).join(',')]));
-    return {
-      head: ['主机', 'IP', '存活', 'HTTP'],
-      body: list.map((s) => `<tr>${td(s.host, { cls: 'k' })}${td((s.ips || []).join(', '), { n: 30 })}${td(s.alive ? '存活' : '未响应', { chip: true, tone: s.alive ? 'mint' : '' })}${td(s.http && s.http.status ? `${s.http.status} ${cjk(VERDICT, '', '')}`.trim() : '—')}</tr>`),
-    };
+    return '';
   }
 
-  function renderTable() {
-    const { head, body } = rows();
+  function responseExcerpt(object, fallback) {
+    const raw = rawValue(object, [
+      'raw_excerpt', 'raw_response', 'response_excerpt', 'response_snippet',
+      'snippet', 'excerpt', 'body', 'response', 'evidence', 'banner',
+    ]);
+    if (raw) return clip(raw);
+    return clip(fallback || '未提供原始响应片段；当前仅有结构化结果。');
+  }
+
+  function hostLabel(job, result) {
+    return text(result && result.target, text(job && job.target, '当前目标'));
+  }
+
+  function addAsset(assets, asset) {
+    const value = text(asset.value, '未命名条目');
+    const key = `${text(asset.kind, 'asset')}:${value}`;
+    const found = assets.find((item) => item.key === key);
+    if (!found) {
+      assets.push({
+        key,
+        kind: text(asset.kind, '资产'),
+        value,
+        confirmed: Boolean(asset.confirmed),
+        reachable: Boolean(asset.reachable),
+        passive: Boolean(asset.passive),
+        sources: Array.isArray(asset.sources) ? asset.sources.filter(Boolean) : [],
+        time: text(asset.time, '待确认'),
+        excerpt: text(asset.excerpt, '未提供原始响应片段；当前仅有结构化结果。'),
+        sighting: text(asset.sighting, ''),
+      });
+      return assets[assets.length - 1];
+    }
+    found.confirmed = found.confirmed || Boolean(asset.confirmed);
+    found.reachable = found.reachable || Boolean(asset.reachable);
+    found.passive = found.passive || Boolean(asset.passive);
+    for (const source of asset.sources || []) {
+      if (source && !found.sources.includes(source)) found.sources.push(source);
+    }
+    if (asset.excerpt && !found.excerpt.includes(asset.excerpt)) found.excerpt += `\n${asset.excerpt}`;
+    if (asset.sighting && !found.sighting.includes(asset.sighting)) found.sighting += `；${asset.sighting}`;
+    return found;
+  }
+
+  function buildAssets(job) {
+    const result = job && job.result;
+    if (!result) return [];
+    const time = jobTime(job);
+    const assets = [];
+    const base = text(result.base);
+    const root = base ? addAsset(assets, {
+      kind: '入口',
+      value: base,
+      confirmed: true,
+      reachable: true,
+      sources: ['实测 HTTP'],
+      time,
+      sighting: `已记录 HTTP 入口 ${base}`,
+      excerpt: responseExcerpt(result, `已记录 HTTP 入口：${base}`),
+    }) : null;
+
+    for (const row of (Array.isArray(result.subs) ? result.subs : [])) {
+      const ips = Array.isArray(row.ips) ? row.ips.filter(Boolean) : [];
+      const http = row.http && typeof row.http === 'object' ? row.http : {};
+      const httpSeen = number(http.status) > 0;
+      const dnsSeen = ips.length > 0 || row.alive === true;
+      const sources = [];
+      if (dnsSeen) sources.push('实测 DNS');
+      if (httpSeen) sources.push('实测 HTTP');
+      addAsset(assets, {
+        kind: '主机',
+        value: text(row.host, '未命名主机'),
+        confirmed: dnsSeen || httpSeen,
+        reachable: Boolean(row.alive === true || httpSeen),
+        sources,
+        time,
+        sighting: sources.length ? `记录到 ${sources.join('、')}` : '',
+        excerpt: responseExcerpt(http, dnsSeen
+          ? `DNS 地址：${ips.join(', ') || '已解析'}${httpSeen ? `；HTTP ${http.status}` : ''}`
+          : '未取得 DNS 或 HTTP 响应。'),
+      });
+    }
+
+    const host = hostLabel(job, result);
+    for (const row of (Array.isArray(result.ports) ? result.ports : [])) {
+      const open = row.open === true || Boolean(row.banner) || Boolean(row.service);
+      addAsset(assets, {
+        kind: '端口',
+        value: `${host} · ${text(row.port, '未知端口')}`,
+        confirmed: open,
+        reachable: open,
+        sources: open ? ['实测 端口'] : [],
+        time,
+        sighting: open ? `端口 ${text(row.port, '未知')} 返回结构化结果` : '',
+        excerpt: responseExcerpt(row, open
+          ? `端口 ${text(row.port, '未知')}；服务：${text(row.service, '未识别')}`
+          : '未取得端口响应。'),
+      });
+    }
+
+    for (const row of (Array.isArray(result.paths) ? result.paths : [])) {
+      const seen = number(row.status) > 0;
+      addAsset(assets, {
+        kind: '路径',
+        value: text(row.path, '未命名路径'),
+        confirmed: seen,
+        reachable: seen,
+        sources: seen ? ['实测 HTTP', '实测路径'] : [],
+        time,
+        sighting: seen ? `HTTP ${row.status} 已记录` : '',
+        excerpt: responseExcerpt(row, seen
+          ? `HTTP ${row.status}；类型：${text(row.ctype, '未知')}；大小：${text(row.size, '未知')}B；判定：${text(row.verdict, '未提供')}`
+          : '未取得路径响应。'),
+      });
+    }
+
+    for (const row of (Array.isArray(result.apis) ? result.apis : [])) {
+      const seen = row.live === true || number(row.status) > 0 || Boolean(row.marker) || Boolean(row.evidence);
+      const endpoint = text(row.path || row.url || row.endpoint || row.name, '未命名 API');
+      addAsset(assets, {
+        kind: 'API',
+        value: endpoint,
+        confirmed: seen,
+        reachable: row.live === true || number(row.status) > 0,
+        sources: seen ? ['实测 HTTP', '实测 API'] : [],
+        time,
+        sighting: seen ? `API 结果已记录${row.status ? ` · HTTP ${row.status}` : ''}` : '',
+        excerpt: responseExcerpt(row, seen
+          ? `端点：${endpoint}；证据：${text(row.evidence || row.marker, '已记录结构化结果')}`
+          : '未取得 API 响应。'),
+      });
+    }
+
+    const fingers = Array.isArray(result.finger) ? result.finger : [];
+    if (root && fingers.length) {
+      root.sources.push('实测指纹');
+      root.sighting = `${root.sighting}；记录到 ${fingers.length} 个指纹结果`;
+      root.excerpt = `${root.excerpt}\n指纹结果：${fingers.map((hit) => text(hit && hit.name, '未命名')).join('、')}`;
+    }
+
+    const passive = Array.isArray(result.passive) ? result.passive : (Array.isArray(result.clues) ? result.clues : []);
+    for (const clue of passive) {
+      const object = clue && typeof clue === 'object' ? clue : {};
+      const value = text(object.asset || object.host || object.target || object.path || object.name, text(clue, '未命名线索'));
+      const source = text(object.source || object.provider || object.type);
+      addAsset(assets, {
+        kind: '被动线索',
+        value,
+        confirmed: false,
+        reachable: false,
+        passive: true,
+        sources: source ? [`被动线索 · ${source}`] : [],
+        time: text(object.time || object.at || object.created, time || '待确认'),
+        sighting: source ? `来源记录：${source}` : '',
+        excerpt: responseExcerpt(object, '只有被动线索，尚未取得当前可达证据。'),
+      });
+    }
+    return assets;
+  }
+
+  function assetStatus(asset) {
+    if (asset.passive && !asset.confirmed) return { text: '仅被动线索·待确认', className: 'passive' };
+    if (asset.reachable) return { text: '当前可达', className: 'reachable' };
+    if (asset.confirmed) return { text: '已确认', className: 'confirmed' };
+    return { text: '待确认', className: 'pending' };
+  }
+
+  function renderAssets() {
     const wrap = $('tablewrap');
-    if (!body.length) {
-      wrap.innerHTML = `<div class="table-empty">${state.cur && state.cur.result ? '这一类暂无命中' : '暂无数据 —— 先跑一次测绘'}</div>`;
-      return;
-    }
-    wrap.innerHTML = `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody></table>`;
-  }
-
-  // ── AI ─────────────────────────────────────────────────────
-  function renderAI() {
-    const j = state.cur;
-    const box = $('aibody');
-    if (!j) {
-      box.innerHTML = '<div class="ai-empty"><div class="ai-empty-t">还没有任务</div></div>';
-      return;
-    }
-    let html = '';
-    if (j.ai && j.ai.markdown) {
-      html += `<div class="md">${renderMD(j.ai.markdown)}</div>
-        <div class="ai-meta">AI 研判 · ${esc(j.ai.model)} · ${esc(fmtMs(j.ai.ms))} · 仅供参考，实测以上方资产表为准</div>`;
-    } else if (j.result) {
-      html += `<div class="ai-empty">
-        <div class="ai-empty-t">实测已完成，等你点「一键研判」</div>
-        <div class="ai-empty-s">模型只读这份实测结果，按可利用性排序并给下一步补测动作。</div></div>`;
-    } else {
-      html += `<div class="ai-empty">
-        <div class="ai-empty-t">跑完一次测绘后，点「一键研判」</div>
-        <div class="ai-empty-s">AI 只看实测结果，按可利用性排序，并给出下一步补测动作。</div></div>`;
-    }
-    if (state.qa && state.qa.length) {
-      html += state.qa.map((q) => `<div class="qa"><div class="qa-q">问：${esc(q.q)}</div><div class="md">${renderMD(q.a)}</div></div>`).join('');
-    }
-    box.innerHTML = html;
-    box.scrollTop = 0;
-  }
-
-  // ── 覆盖矩阵：目标 × 检查类型（只读 /api/coverage，不触发扫描）──
-  // 三态：missing 未跑（盲区，最醒目）/ empty 已跑无命中 / hits 命中 N。
-  let covData = null;
-  async function loadCoverage() {
-    try {
-      covData = await api('/api/coverage');
-      renderCoverage();
-    } catch (e) {
-      $('covwrap').innerHTML = `<div class="table-empty">覆盖数据加载失败：${esc(e.message)}</div>`;
-    }
-  }
-  function renderCoverage() {
-    if (!covData) return;
-    const s = covData.summary || {};
-    const sum = $('cov-sum');
-    sum.textContent = `${s.targets || 0} 目标 · 盲区 ${s.missing || 0}`;
-    sum.className = 'chip ' + ((s.missing || 0) > 0 ? 'failed' : 'done');
-    sum.title = `共 ${s.cells || 0} 格：未跑 ${s.missing || 0} · 已跑无命中 ${s.empty || 0} · 命中 ${s.hits || 0}`;
-    const wrap = $('covwrap');
-    const targets = covData.targets || [];
-    if (!targets.length) {
-      wrap.innerHTML = '<div class="table-empty">还没有测绘产物。发起一次测绘，或把 CLI 的 out/ 目录放到服务工作目录下。</div>';
-      return;
-    }
-    const checks = covData.checks || [];
-    let html = '<table class="cov"><caption class="cov-cap">覆盖矩阵：每行一个目标，每列一类检查；未跑的格子是盲区</caption><thead><tr><th class="cov-th-target" scope="col">目标</th>';
-    checks.forEach((c) => { html += `<th scope="col">${esc(c.name)}</th>`; });
-    html += '</tr></thead><tbody>';
-    targets.forEach((t) => {
-      const cells = t.cells || {};
-      const linked = !!t.job_id;
-      const nameTag = linked ? 'button' : 'div';
-      html += `<tr><th class="cov-target" scope="row"><${nameTag} class="cov-t-btn${linked ? '' : ' static'}"${linked ? ` type="button" data-job="${esc(t.job_id)}" title="查看任务 ${esc(t.job_id)}"` : ''}>`;
-      html += `<span class="cov-t-name">${esc(t.target)}</span><span class="cov-t-meta">`;
-      html += `<span class="tag">${t.kind === 'ip' ? 'IP' : '域名'}</span>`;
-      if (t.job_status === 'running' || t.job_status === 'queued') {
-        html += `<span class="dot ${esc(t.job_status)}"></span><span>${t.job_status === 'running' ? '在跑' : '排队'}</span>`;
-      }
-      html += t.missing > 0
-        ? `<span class="cov-blind">盲区 ${t.missing}</span>`
-        : '<span class="cov-full"><i class="cov-okdot"></i>全覆盖</span>';
-      html += `</span></${nameTag}></th>`;
-      checks.forEach((c) => {
-        const cell = cells[c.key] || { state: 'missing', text: '未跑', detail: '' };
-        const tip = esc(cell.detail || cell.text);
-        html += `<td class="cov-cell ${esc(cell.state)}" title="${tip}" aria-label="${esc(t.target)} · ${esc(c.name)}：${tip}"><span class="cov-box">`;
-        if (cell.state === 'missing') html += '<i class="cov-dot"></i>';
-        html += `<span>${esc(cell.text)}</span>`;
-        if (cell.partial) html += '<i class="cov-partial"></i>';
-        html += '</span></td>';
-      });
-      html += '</tr>';
+    const query = state.filter.toLowerCase();
+    const filtered = (state.assets || []).filter((asset) => {
+      const tabMatch = state.tab === 'all' || (state.tab === 'host' && asset.kind === '主机')
+        || (state.tab === 'port' && asset.kind === '端口')
+        || (state.tab === 'path' && asset.kind === '路径')
+        || (state.tab === 'api' && asset.kind === 'API');
+      if (!tabMatch) return false;
+      if (!query) return true;
+      return [asset.kind, asset.value, asset.sources.join(' '), asset.excerpt, assetStatus(asset).text]
+        .join(' ').toLowerCase().includes(query);
     });
-    html += '</tbody></table>';
-    wrap.innerHTML = html;
-    wrap.querySelectorAll('.cov-t-btn[data-job]').forEach((b) => {
-      b.addEventListener('click', () => {
-        selectJob(b.dataset.job);
-        const panel = document.querySelector('.console-panel');
-        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    });
+
+    if (!filtered.length) {
+      wrap.innerHTML = `<div class="empty-state"><strong>${state.cur && state.cur.result ? '当前筛选没有资产条目' : '还没有目击记录'}</strong><span>没有证据的条目标记为待确认，不会被算入已确认外部资产。</span></div>`;
+      return;
+    }
+
+    wrap.innerHTML = filtered.map((asset) => {
+      const status = assetStatus(asset);
+      const source = asset.sources.length ? asset.sources.join(' · ') : '待确认';
+      const sighting = asset.sighting || (asset.confirmed ? '已记录结构化结果。' : '待确认：当前没有可用目击证据。');
+      const excerpt = asset.excerpt || '待确认：没有原始响应摘要。';
+      return `<details class="asset-row">
+        <summary>
+          <span class="asset-main"><span class="asset-name">${esc(asset.value)}</span><span class="asset-kind">${esc(asset.kind)}</span></span>
+          <span class="asset-status ${status.className}">${esc(status.text)}</span>
+        </summary>
+        <dl class="asset-evidence">
+          <dt>目击</dt><dd>${esc(sighting)}</dd>
+          <dt>来源</dt><dd>${esc(source)}</dd>
+          <dt>时间</dt><dd>${esc(asset.time || '待确认')}</dd>
+          <dt>原始响应摘要</dt><dd>${esc(excerpt)}</dd>
+        </dl>
+      </details>`;
+    }).join('');
   }
 
-  // ── 事件绑定 ───────────────────────────────────────────────
-  $('scanform').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
+  $('scanform').addEventListener('submit', async (event) => {
+    event.preventDefault();
     const target = $('target').value.trim();
-    if (!target) { $('target').focus(); return; }
+    if (!target) {
+      $('target').focus();
+      return;
+    }
     $('gobtn').disabled = true;
     try {
       const job = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ target }) });
-      state.cur = job;
-      state.qa = [];
-      await refreshJobs();
-      await selectJob(job.id);
       $('target').value = '';
-    } catch (e) {
-      $('topmeta').textContent = '启动失败：' + e.message;
+      await selectJob(job.id);
+    } catch (error) {
+      setRuntime('failed', `启动失败：${text(error.message)}`);
       $('gobtn').disabled = false;
     }
   });
@@ -457,89 +467,32 @@
     const id = $('stopbtn').dataset.id;
     if (!id) return;
     $('stopbtn').disabled = true;
-    try { state.cur = await api('/api/jobs/' + encodeURIComponent(id) + '/stop', { method: 'POST' }); renderAll(); }
-    catch (e) { $('topmeta').textContent = '停止失败：' + e.message; }
+    try {
+      state.cur = await api('/api/jobs/' + encodeURIComponent(id) + '/stop', { method: 'POST' });
+      renderAll();
+    } catch (error) {
+      setRuntime('failed', `停止失败：${text(error.message)}`);
+    }
     $('stopbtn').disabled = false;
   });
 
-  $('aibtn').addEventListener('click', async () => {
-    const j = state.cur;
-    if (!j) return;
-    $('aibtn').disabled = true;
-    $('aibtn').textContent = '研判中…';
-    try {
-      const rep = await api('/api/ai/analyze', { method: 'POST', body: JSON.stringify({ id: j.id }) });
-      j.ai = rep;
-      renderAI();
-    } catch (e) {
-      $('aibody').innerHTML = `<div class="ai-empty"><div class="ai-empty-t">研判失败</div><div class="ai-empty-s">${esc(e.message)}</div></div>`;
-    }
-    $('aibtn').textContent = '一键研判';
-    $('aibtn').disabled = false;
+  $('tabs').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-tab]');
+    if (!button || !safeTabs.has(button.dataset.tab)) return;
+    state.tab = button.dataset.tab;
+    document.querySelectorAll('[data-tab]').forEach((item) => item.classList.toggle('active', item === button));
+    renderAssets();
   });
 
-  $('askform').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const q = $('askq').value.trim();
-    if (!q || !state.cur) return;
-    $('askq').value = '';
-    state.qa = state.qa || [];
-    const item = { q, a: '思考中…' };
-    state.qa.push(item);
-    renderAI();
-    try {
-      const r = await api('/api/ai/ask', { method: 'POST', body: JSON.stringify({ id: state.cur.id, q }) });
-      item.a = r.answer;
-    } catch (e) {
-      item.a = '**失败**：' + e.message;
-    }
-    renderAI();
+  $('filter').addEventListener('input', (event) => {
+    state.filter = event.target.value.trim();
+    renderAssets();
   });
-
-  $('tabs').addEventListener('click', (ev) => {
-    const btn = ev.target.closest('.tab');
-    if (!btn) return;
-    state.tab = btn.dataset.tab;
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === btn));
-    renderTable();
-  });
-
-  $('filter').addEventListener('input', (ev) => {
-    state.filter = ev.target.value.trim();
-    renderTable();
-  });
-
-  $('cov-refresh').addEventListener('click', loadCoverage);
 
   $('reportbtn').addEventListener('click', () => {
     if (!state.cur) return;
-    window.open('/api/jobs/' + encodeURIComponent(state.cur.id) + '/report.md', '_blank');
+    window.open('/api/jobs/' + encodeURIComponent(state.cur.id) + '/report.md', '_blank', 'noopener');
   });
-
-  document.querySelectorAll('.nav-item').forEach((b) => {
-    b.addEventListener('click', () => {
-      document.querySelectorAll('.nav-item').forEach((x) => x.classList.toggle('active', x === b));
-      const el = $(b.dataset.jump);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  });
-
-  // ── 主题切换：两套色板（纸白 / 石墨），localStorage 记忆（默认纸白）──
-  const THEMES = ['light', 'slate'];
-  const DEFAULT_THEME = 'light';
-  function applyTheme(id) {
-    if (!THEMES.includes(id)) id = DEFAULT_THEME;
-    document.documentElement.dataset.theme = id;
-    try { localStorage.setItem('diting-theme', id); } catch (e) {}
-    document.querySelectorAll('[data-theme-set]').forEach((b) => {
-      b.classList.toggle('on', b.dataset.themeSet === id);
-    });
-  }
-  $('themeswitch').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-theme-set]');
-    if (b) applyTheme(b.dataset.themeSet);
-  });
-  applyTheme(document.documentElement.dataset.theme || DEFAULT_THEME);
 
   boot();
 })();
