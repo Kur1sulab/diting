@@ -1,5 +1,9 @@
-/* Diting 控制台前端 —— 纯原生 JS，无外部依赖。
-   数据全部来自后端实测结果；AI 输出单独标注，不与实测混排。 */
+/* Diting browser answer card.
+ * Read-only adapter boundary: GET /api/jobs, GET /api/jobs/{id}, SSE, GET
+ * /api/coverage, read-only answer regeneration and report download are the
+ * only browser actions here.
+ * The renderer never invents a three-layer count; absent fields stay unknown.
+ */
 (() => {
   'use strict';
 
@@ -7,539 +11,1054 @@
   const state = {
     env: null,
     jobs: [],
-    cur: null,        // 当前任务快照
-    tab: 'ports',
-    filter: '',
-    es: null,
-    logs: [],
+    current: null,
+    items: [],
+    coverage: null,
+    coverageQuery: '',
+    coverageState: 'all',
+    error: '',
+    tab: 'all',
+    query: '',
+    evidenceState: 'all',
+    eventSource: null,
+    lastFocus: null,
+    announcement: '',
   };
 
-  // ── 中文映射：界面绝不泄漏英文枚举值 ──────────────────────────
-  const JOB_STATUS = { queued: '排队中', running: '执行中', done: '已完成', failed: '失败', stopped: '已停止' };
-  const STEP_STATUS = { pending: '待执行', running: '执行中', done: '已完成', failed: '失败', skipped: '跳过' };
-  const RISK = { high: '高危', medium: '中危', low: '低危', info: '信息' };
-  const VERDICT = {
-    open: '可访问', exists: '存在', leak: '泄漏', backup: '备份文件', listable: '可列目录',
-    swagger: '接口文档', debug: '调试信息', git: '源码泄漏', env: '配置泄漏', soft404: '软 404',
-    normal: '正常', sensitive: '敏感', unauthorized: '未授权', ok: '正常',
-  };
-  const cjk = (map, v, dflt = '—') => {
-    if (v === null || v === undefined || v === '') return dflt;
-    return map[String(v).toLowerCase()] || String(v);
-  };
+  const JOB_STATUS = Object.freeze({
+    queued: '排队中',
+    running: '观察中',
+    done: '已完成',
+    failed: '失败',
+    stopped: '已停止',
+  });
+  const VIEW_STATE_LABEL = Object.freeze({
+    booting: '正在读取进程内记录…',
+    ready: '已读取真实记录',
+    empty: '还没有本地观察记录',
+    degraded: '记录不完整，缺口已标出',
+    error: '本地记录读取失败',
+  });
+  const EVIDENCE_LABEL = Object.freeze({
+    confirmed: '已确认',
+    reachable: '当前可达',
+    passive: '被动线索 · 待确认',
+    unknown: '证据不足',
+    warning: '待复核',
+    broken: '已破坏/不成立',
+  });
+  const KIND_LABEL = Object.freeze({
+    host: '主机',
+    port: '端口',
+    path: '路径',
+    api: 'API',
+    finger: '指纹',
+    passive: '被动线索',
+  });
+  const EVIDENCE_STATES = new Set(['confirmed', 'reachable', 'passive', 'unknown', 'warning', 'broken']);
+  const TAB_KINDS = new Set(['all', 'host', 'port', 'path', 'api', 'finger']);
+  const COVERAGE_STATES = new Set(['all', 'missing', 'broken', 'hits', 'empty']);
+  const TERMINAL = new Set(['done', 'failed', 'stopped']);
 
-  // ── 工具 ───────────────────────────────────────────────────
-  const esc = (s) => String(s === null || s === undefined ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-
-  const clip = (s, n = 42) => {
-    const t = String(s === null || s === undefined ? '' : s);
-    return t.length > n ? t.slice(0, n) + '…' : t;
-  };
-
-  const td = (v, opts = {}) => {
-    const raw = v === null || v === undefined || v === '' ? '—' : String(v);
-    const isChip = opts.chip;
-    const body = isChip ? chip(raw, opts.tone) : esc(clip(raw, opts.n || 46));
-    const cls = opts.cls ? ` class="${opts.cls}"` : '';
-    const title = raw.length > 18 ? ` title="${esc(raw)}"` : '';
-    return `<td${cls}${title}>${body}</td>`;
-  };
-
-  const chip = (text, tone = '') => `<span class="tag ${tone}">${esc(text)}</span>`;
-
-  const fmtMs = (ms) => {
-    if (!ms && ms !== 0) return '';
-    if (ms < 1000) return ms + 'ms';
-    if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
-    return Math.floor(ms / 60000) + 'm' + Math.round((ms % 60000) / 1000) + 's';
+  const text = (value, fallback = '') => {
+    if (value === null || value === undefined || value === '') return fallback;
+    return String(value);
   };
 
-  const hhmmss = (ts) => {
-    const d = new Date(ts);
-    return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+  const finiteNumber = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
   };
 
-  // ── 极简 Markdown 渲染（仅标题/列表/加粗/行内码/引用）─────────
-  function renderMD(md) {
-    const lines = String(md || '').split(/\r?\n/);
-    const out = [];
-    let inList = false;
-    const inline = (s) => esc(s)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>');
-    const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
-    for (const raw of lines) {
-      const line = raw.replace(/\s+$/, '');
-      if (!line.trim()) { closeList(); continue; }
-      const h = line.match(/^(#{1,6})\s+(.*)$/);
-      if (h) { closeList(); out.push(`<h3>${inline(h[2])}</h3>`); continue; }
-      if (/^>\s?/.test(line)) { closeList(); out.push(`<blockquote>${inline(line.replace(/^>\s?/, ''))}</blockquote>`); continue; }
-      const li = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
-      if (li) {
-        if (!inList) { out.push('<ul>'); inList = true; }
-        out.push(`<li>${inline(li[1])}</li>`);
-        continue;
-      }
-      closeList();
-      out.push(`<p>${inline(line)}</p>`);
+  const jsonText = (value, fallback = '未提供原始记录') => {
+    if (value === null || value === undefined) return fallback;
+    try {
+      return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    } catch (_) {
+      return fallback;
     }
-    closeList();
-    return out.join('');
+  };
+
+  const formatTime = (value) => {
+    if (!value) return '待确认';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '待确认';
+    const pad = (number) => String(number).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  };
+
+  const jobTime = (job) => formatTime(job && (job.ended || job.created));
+  const jobStatusText = (status) => JOB_STATUS[status] || '未知状态';
+  const evidenceStateText = (status) => EVIDENCE_LABEL[status] || EVIDENCE_LABEL.unknown;
+  const kindText = (kind) => KIND_LABEL[kind] || text(kind, '记录');
+
+  function announce(message) {
+    const value = text(message);
+    if (!value || value === state.announcement) return;
+    state.announcement = value;
+    const region = $('live-region');
+    if (region) region.textContent = value;
   }
 
-  // ── 后端交互 ───────────────────────────────────────────────
-  async function api(path, opts = {}) {
-    const res = await fetch(path, {
-      headers: { 'Content-Type': 'application/json' },
-      ...opts,
-    });
-    const text = await res.text();
+  function setViewState(next, message) {
+    const viewState = VIEW_STATE_LABEL[next] ? next : 'error';
+    const box = $('view-state');
+    if (box) {
+      box.dataset.state = viewState;
+      box.className = `view-state state-${viewState}`;
+    }
+    const label = $('view-state-text');
+    if (label) label.textContent = message || VIEW_STATE_LABEL[viewState];
+    if (message) announce(message);
+  }
+
+  async function getJSON(path) {
+    const response = await fetch(path, { headers: { Accept: 'application/json' } });
+    const raw = await response.text();
     let body = null;
-    try { body = text ? JSON.parse(text) : null; } catch { body = { error: text }; }
-    if (!res.ok) throw new Error((body && body.error) || `HTTP ${res.status}`);
+    try { body = raw ? JSON.parse(raw) : null; } catch (_) { body = null; }
+    if (!response.ok) {
+      const error = new Error(text(body && body.error, raw || `HTTP ${response.status}`));
+      error.status = response.status;
+      throw error;
+    }
     return body;
   }
 
-  // ── 启动 ───────────────────────────────────────────────────
-  async function boot() {
-    try {
-      state.env = await api('/api/env');
-      const v = $('ver');
-      if (state.env.version) {
-        v.textContent = state.env.version;
-        v.title = `diting ${state.env.version} · ${state.env.platform} · ${state.env.go}`;
-        v.hidden = false;
-      }
-      const ai = state.env.ai || {};
-      const dot = $('aidot');
-      if (ai.ready) {
-        dot.className = 'dot ready';
-        $('aistate').textContent = `AI 就绪 · ${clip(ai.model, 22)}`;
-        $('aistate').title = `${ai.model} @ ${ai.base}`;
-      } else {
-        dot.className = 'dot off';
-        $('aistate').textContent = 'AI 未配置';
-        $('aistate').title = ai.note || '';
-        $('aibtn').disabled = true;
-        $('askq').disabled = true;
-      }
-      $('topmeta').textContent = `${state.env.platform} · diting ${state.env.version || ''}`;
-    } catch (e) {
-      $('topmeta').textContent = '后端未连接';
+  async function postJSON(path) {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const raw = await response.text();
+    let body = null;
+    try { body = raw ? JSON.parse(raw) : null; } catch (_) { body = null; }
+    if (!response.ok) {
+      const error = new Error(text(body && body.error, raw || `HTTP ${response.status}`));
+      error.status = response.status;
+      throw error;
     }
-    await refreshJobs();
-    await loadCoverage();
-    syncStatsIdle();
+    return body;
   }
 
-  async function refreshJobs() {
-    try {
-      const r = await api('/api/jobs');
-      state.jobs = r.jobs || [];
-      renderJobList();
-      if (!state.cur && state.jobs.length) selectJob(state.jobs[0].id);
-    } catch { /* 忽略 */ }
+  function closeEvents() {
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
   }
 
-  function renderJobList() {
-    $('jobcount').textContent = state.jobs.length;
-    const box = $('joblist');
+  function updateVersion() {
+    const version = $('ver');
+    if (!version || !state.env || !state.env.version) return;
+    version.textContent = text(state.env.version);
+    version.title = `${text(state.env.platform)} · ${text(state.env.go)}`;
+    version.hidden = false;
+  }
+
+  function setRuntime(status, label) {
+    const dot = $('aidot');
+    if (dot) {
+      dot.dataset.state = text(status, 'unknown');
+      dot.className = `status-dot status-${text(status, 'unknown')}`;
+    }
+    const top = $('topmeta');
+    if (top) top.textContent = text(label, '等待数据');
+    const badge = $('jobstate');
+    if (badge) {
+      const badgeState = status === 'done' ? 'confirmed'
+        : status === 'running' || status === 'queued' ? 'reachable'
+          : status === 'failed' ? 'broken'
+            : status === 'stopped' ? 'warning' : 'unknown';
+      badge.dataset.state = badgeState;
+      badge.textContent = text(label, '未开始');
+    }
+  }
+
+  function rawField(object, keys, fallback = undefined) {
+    if (!object || typeof object !== 'object') return fallback;
+    for (const key of keys) {
+      if (Object.prototype.hasOwnProperty.call(object, key) && object[key] !== null && object[key] !== '') return object[key];
+    }
+    return fallback;
+  }
+
+  function boolField(object, keys) {
+    const value = rawField(object, keys, undefined);
+    return value === true || value === 1 || value === 'true';
+  }
+
+  function explicitState(raw) {
+    const value = rawField(raw, ['evidence_state', 'evidenceState', 'state'], '');
+    if (EVIDENCE_STATES.has(value)) return value;
+    if (raw && raw.confirmed === true) return 'confirmed';
+    if (raw && raw.reachable === true) return 'reachable';
+    if (raw && raw.passive === true) return 'passive';
+    if (raw && raw.warning === true) return 'warning';
+    if (raw && raw.broken === true) return 'broken';
+    return '';
+  }
+
+  function sourcePath(job, file) {
+    const output = text(job && job.out);
+    return output ? `${output.replace(/[\\/]$/, '')}/${file}` : '';
+  }
+
+  function ledgerAssetKey(base, value) {
+    const candidate = text(value, '');
+    if (!candidate) return text(base, '');
+    if (!base) return candidate;
+    try { return new URL(candidate, base).toString(); } catch (_) {
+      return `${String(base).replace(/\/$/, '')}/${candidate.replace(/^\//, '')}`;
+    }
+  }
+
+  function ledgerTrace(job, key) {
+    const ledger = job && job.ledger;
+    if (!ledger || !Array.isArray(ledger.assets) || !key) return null;
+    const asset = ledger.assets.find((candidate) => candidate && candidate.key === key);
+    if (!asset) return null;
+    const ids = Array.isArray(asset.sighting_ids) ? asset.sighting_ids : [];
+    const sightings = Array.isArray(ledger.sightings) ? ledger.sightings : [];
+    const sighting = [...sightings].reverse().find((candidate) => candidate && ids.includes(candidate.id));
+    return {
+      state: EVIDENCE_STATES.has(asset.state) ? asset.state : 'unknown',
+      source: text(sighting && sighting.source, ''),
+      observedAt: text(sighting && sighting.at, text(asset.last_heard, '')),
+      rawRef: text(sighting && sighting.evidence_path, ''),
+      detail: text(sighting && sighting.excerpt, ''),
+      sightingId: text(sighting && sighting.id, ''),
+    };
+  }
+
+  function makeItem(job, raw, spec) {
+    const directState = explicitState(raw);
+    const trace = ledgerTrace(job, text(spec.ledgerKey, spec.key));
+    const item = {
+      id: `${text(job && job.id, 'job')}:${text(spec.kind, 'record')}:${text(spec.key, spec.label)}`,
+      label: text(spec.label, '未命名记录'),
+      kind: text(spec.kind, 'unknown'),
+      state: trace ? trace.state : (directState || spec.state || 'unknown'),
+      summary: text(spec.summary, '未提供摘要'),
+      source: text(trace && trace.source, text(spec.source, '本地任务快照')),
+      observedAt: text(trace && trace.observedAt, text(spec.observedAt, jobTime(job))),
+      rawRef: text(trace && trace.rawRef, text(spec.rawRef, '')),
+      detail: text(trace && trace.detail, text(spec.detail, jsonText(raw))),
+      sightingId: text(trace && trace.sightingId, ''),
+      raw,
+      evidenceKind: spec.evidenceKind || 'measured',
+    };
+    if (!EVIDENCE_STATES.has(item.state)) item.state = 'unknown';
+    return item;
+  }
+
+  /*
+   * Adapter boundary. These states follow fields emitted by the Go result
+   * types. A row is not promoted to “已确认” just because it has a label or
+   * a non-empty array; absent layer metadata remains unknown.
+   */
+  function adaptJob(job) {
+    const result = job && job.result;
+    if (!result) return [];
+    const items = [];
+    const observedAt = jobTime(job);
+    const target = text(result.target, text(job.target, '当前目标'));
+
+    for (const row of Array.isArray(result.subs) ? result.subs : []) {
+      const host = text(row && row.host, '未命名主机');
+      const http = row && typeof row.http === 'object' ? row.http : {};
+      const status = finiteNumber(rawField(http, ['status'], null));
+      const aliveProvided = row && Object.prototype.hasOwnProperty.call(row, 'alive');
+      const reachable = aliveProvided && row.alive === true;
+      const httpObserved = status !== null && status > 0;
+      items.push(makeItem(job, row, {
+        key: host,
+        ledgerKey: host,
+        label: host,
+        kind: 'host',
+        state: reachable || httpObserved ? 'reachable' : 'unknown',
+        source: httpObserved ? '接口实测 · DNS / HTTP' : aliveProvided ? '接口实测 · DNS / 存活字段' : '接口记录',
+        observedAt,
+        rawRef: sourcePath(job, 'subdomains_live.json'),
+        summary: httpObserved
+          ? `HTTP ${status}${text(http.title) ? ` · ${text(http.title)}` : ''}`
+          : reachable ? '原始记录标记为当前存活。' : '原始记录没有可达证据；不能据此判断不存在。',
+        detail: jsonText(row),
+      }));
+    }
+
+    for (const row of Array.isArray(result.ports) ? result.ports : []) {
+      const port = rawField(row, ['port'], '未知端口');
+      const openProvided = row && Object.prototype.hasOwnProperty.call(row, 'open');
+      const open = openProvided && row.open === true;
+      const service = text(rawField(row, ['service', 'banner'], ''), '服务未识别');
+      items.push(makeItem(job, row, {
+        key: `${target}:${port}`,
+        ledgerKey: `${target}:${port}`,
+        label: `${target}:${port}`,
+        kind: 'port',
+        state: open ? 'reachable' : 'unknown',
+        source: '接口实测 · 端口记录',
+        observedAt,
+        rawRef: sourcePath(job, 'ports.json'),
+        summary: open ? `原始记录标记为开放；服务：${service}` : openProvided ? '原始记录标记为未开放；可达状态未确认。' : '缺少开放字段；状态未复核。',
+        detail: jsonText(row),
+      }));
+    }
+
+    for (const row of Array.isArray(result.paths) ? result.paths : []) {
+      const status = finiteNumber(rawField(row, ['status'], null));
+      const verifiedProvided = row && Object.prototype.hasOwnProperty.call(row, 'verified');
+      const verified = verifiedProvided ? row.verified === true : null;
+      const state = verifiedProvided && row.verified === false
+        ? 'warning'
+        : status !== null && status > 0 ? 'reachable' : 'unknown';
+      items.push(makeItem(job, row, {
+        key: text(row && row.path, `路径-${items.length + 1}`),
+        ledgerKey: ledgerAssetKey(result.base, row && row.path),
+        label: text(row && row.path, '未命名路径'),
+        kind: 'path',
+        state,
+        source: verifiedProvided ? '接口实测 · HTTP / 路径复验字段' : '接口实测 · HTTP 路径记录',
+        observedAt,
+        rawRef: sourcePath(job, 'paths.json'),
+        summary: status !== null
+          ? `HTTP ${status}${verified === false ? ' · 复验未通过，待复核' : verified === true ? ' · 原始记录标记已复验' : ''}`
+          : '没有取得可用 HTTP 状态；状态未复核。',
+        detail: jsonText(row),
+      }));
+    }
+
+    for (const row of Array.isArray(result.apis) ? result.apis : []) {
+      const status = finiteNumber(rawField(row, ['status', 'http_status', 'code'], null));
+      const label = text(rawField(row, ['path', 'url', 'endpoint', 'name'], ''), '未命名 API');
+      items.push(makeItem(job, row, {
+        key: label,
+        ledgerKey: ledgerAssetKey(result.base, label),
+        label,
+        kind: 'api',
+        state: status !== null && status > 0 ? 'reachable' : 'unknown',
+        source: '接口实测 · API 记录',
+        observedAt,
+        rawRef: sourcePath(job, 'api_unauth.json'),
+        summary: status !== null && status > 0 ? `原始记录包含 HTTP ${status} 响应。` : 'API 记录缺少可达响应；状态未复核。',
+        detail: jsonText(row),
+      }));
+    }
+
+    for (const row of Array.isArray(result.finger) ? result.finger : []) {
+      const label = text(rawField(row, ['name', 'type'], ''), '未命名指纹');
+      items.push(makeItem(job, row, {
+        key: label,
+        ledgerKey: text(result.base, text(result.target, label)),
+        label,
+        kind: 'finger',
+        state: 'unknown',
+        source: '接口实测 · 指纹规则记录',
+        observedAt,
+        rawRef: sourcePath(job, 'fingerprint.json'),
+        summary: `记录到指纹：${text(row && row.type, '未分类')}；这不是对外暴露状态的确认。`,
+        detail: jsonText(row),
+      }));
+    }
+
+    /* Only consume an explicit passive collection if the backend sends one. */
+    const passiveRows = Array.isArray(result.passive) ? result.passive : [];
+    for (const row of passiveRows) {
+      const object = row && typeof row === 'object' ? row : { value: row };
+      const label = text(rawField(object, ['asset', 'host', 'target', 'path', 'name', 'value'], ''), '未命名线索');
+      items.push(makeItem(job, row, {
+        key: label,
+        ledgerKey: text(result.base, text(result.target, label)),
+        label,
+        kind: 'passive',
+        state: 'passive',
+        evidenceKind: 'passive',
+        source: text(rawField(object, ['source', 'provider', 'type'], ''), '被动来源未说明'),
+        observedAt: text(rawField(object, ['time', 'at', 'created'], ''), observedAt),
+        rawRef: sourcePath(job, 'passive.json'),
+        summary: '只有被动线索，尚未取得当前可达证据。',
+        detail: jsonText(row),
+      }));
+    }
+    return items;
+  }
+
+  function adaptCoverage(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const checks = Array.isArray(raw.checks) ? raw.checks.map((check) => ({
+      key: text(check && check.key, 'unknown'),
+      name: text(check && check.name, '未知检查'),
+    })) : [];
+    const targets = Array.isArray(raw.targets) ? raw.targets.map((target) => ({
+      target: text(target && target.target, '未知目标'),
+      kind: text(target && target.kind, 'unknown'),
+      updated: text(target && target.updated, '待确认'),
+      cells: target && target.cells && typeof target.cells === 'object' ? target.cells : {},
+      missing: finiteNumber(target && target.missing),
+      broken: finiteNumber(target && target.broken),
+      jobId: text(target && target.job_id, ''),
+      jobStatus: text(target && target.job_status, ''),
+    })) : [];
+    const rawSummary = raw.summary && typeof raw.summary === 'object' ? raw.summary : {};
+    const summary = {};
+    ['targets', 'cells', 'missing', 'empty', 'hits', 'broken'].forEach((key) => {
+      summary[key] = finiteNumber(rawSummary[key]);
+    });
+    return {
+      checks,
+      targets,
+      summary,
+      root: text(raw.root, ''),
+      truncated: Boolean(raw.truncated),
+    };
+  }
+
+  function rawCounters(job) {
+    const counters = job && job.counters;
+    if (!counters || typeof counters !== 'object') return null;
+    const keys = [['subs', '子域'], ['ports', '端口'], ['paths', '路径'], ['apis', 'API'], ['finger', '指纹']];
+    const parts = [];
+    for (const [key, label] of keys) {
+      const value = finiteNumber(counters[key]);
+      if (value === null) return null;
+      parts.push(`${label} ${value}`);
+    }
+    return parts.join(' · ');
+  }
+
+  function setText(parent, tag, value, className) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    element.textContent = text(value);
+    parent.appendChild(element);
+    return element;
+  }
+
+  function renderJobContext(job) {
+    $('answer-target').textContent = text(job && job.target, '未选择目标');
+    $('answer-kind').textContent = job
+      ? `${job.kind === 'ip' ? 'IP 目标' : '域名目标'} · ${jobStatusText(job.status)}`
+      : '等待真实任务快照';
+    const status = text(job && job.status, '');
+    setRuntime(status, job ? `${text(job.target, '当前目标')} · ${jobStatusText(status)}` : '等待数据');
+  }
+
+  function answerLayers(job) {
+    const layers = job && job.answer && job.answer.layers;
+    if (!layers || typeof layers !== 'object') return null;
+    const values = {
+      confirmed: finiteNumber(layers.confirmed),
+      reachable: finiteNumber(layers.reachable),
+      passive: finiteNumber(layers.passive),
+    };
+    return Object.values(values).every((value) => value !== null) ? values : null;
+  }
+
+  function renderAnswer(job) {
+    const hasResult = Boolean(job && job.result);
+    const counters = rawCounters(job);
+    const answer = job && job.answer;
+    if (!job) {
+      $('answer-sentence').textContent = '等待一次已有观察结果；没有结果时不把线索当成资产。';
+      $('answer-scope').textContent = '口径：尚无任务快照';
+      $('answer-time').textContent = '观察时间：待确认';
+    } else if (answer && answer.sentence) {
+      $('answer-sentence').textContent = text(answer.sentence);
+      const receipt = answer.receipt || {};
+      const writes = finiteNumber(receipt.writes);
+      const sources = finiteNumber(receipt.source_count);
+      $('answer-scope').textContent = `账本回答 · 只读回执（写入 ${writes === null ? '待确认' : writes}）${sources === null ? '' : ` · ${sources} 条来源`}`;
+      $('answer-time').textContent = `回答时间：${formatTime(answer.created_at)} · 观察时间：${jobTime(job)}`;
+    } else if (!hasResult) {
+      $('answer-sentence').textContent = `${text(job.target, '当前目标')} 的任务快照尚未返回结果；三层暴露面均保持未复核。`;
+      $('answer-scope').textContent = '口径：任务尚无账本回答';
+      $('answer-time').textContent = `观察时间：${jobTime(job)}`;
+    } else {
+      const errorText = job.status === 'failed' && job.err
+        ? `；任务错误：${text(job.err)}`
+        : '';
+      $('answer-sentence').textContent = `${text(job.target, '当前目标')} 已载入接口实测记录${errorText}；三层暴露面分层计数未由 /api/jobs 提供，行级状态按原始字段显示，未把推断写成已确认。`;
+      $('answer-scope').textContent = counters
+        ? `接口分类计数（原始）：${counters}`
+        : '口径：/api/jobs 未提供可用于三层分层的计数';
+      $('answer-time').textContent = `观察时间：${jobTime(job)} · 用时：${hasResult && job.elapsed_ms !== undefined ? formatDuration(job.elapsed_ms) : '待确认'}`;
+    }
+    const regenerate = $('regenerate-answer');
+    if (regenerate) regenerate.hidden = !(answer && answer.sentence);
+  }
+
+  function formatDuration(value) {
+    const number = finiteNumber(value);
+    if (number === null || number < 0) return '待确认';
+    if (number < 1000) return `${Math.round(number)}ms`;
+    if (number < 60000) return `${(number / 1000).toFixed(1)}s`;
+    return `${Math.floor(number / 60000)}m${String(Math.round((number % 60000) / 1000)).padStart(2, '0')}s`;
+  }
+
+  function renderMetrics(job) {
+    const layers = answerLayers(job);
+    for (const layer of ['confirmed', 'reachable', 'passive']) {
+      const value = layers ? layers[layer] : null;
+      const metric = $(`c-${layer}`);
+      if (metric) metric.textContent = value === null ? '—' : String(value);
+      const button = document.querySelector(`.answer-metric[data-layer="${layer}"]`);
+      if (!button) continue;
+      const available = value !== null;
+      button.disabled = !available;
+      button.setAttribute('aria-disabled', String(!available));
+      const note = button.querySelector('.metric-note');
+      if (note) note.textContent = available
+        ? '来自账本答复 · 点击查看该层证据'
+        : job && job.answer ? '账本未提供该层计数' : '任务尚无账本答复';
+    }
+  }
+
+  function updateRecordSelect() {
+    const select = $('record-select');
+    if (!select) return;
+    const selected = text(state.current && state.current.id, '');
+    select.textContent = '';
     if (!state.jobs.length) {
-      box.innerHTML = '<div class="table-empty" style="padding:14px 6px">还没有任务</div>';
+      select.appendChild(new Option('没有已有观察记录', ''));
       return;
     }
-    box.innerHTML = state.jobs.map((j) => `
-      <div class="jobitem ${state.cur && state.cur.id === j.id ? 'active' : ''}" data-id="${esc(j.id)}">
-        <div class="jobitem-t">${esc(j.target)}</div>
-        <div class="jobitem-m">
-          <span class="dot ${esc(j.status)}"></span>
-          <span>${esc(cjk(JOB_STATUS, j.status))}</span>
-          <span>·</span>
-          <span>${esc(fmtMs(j.elapsed_ms))}</span>
-        </div>
-      </div>`).join('');
-    box.querySelectorAll('.jobitem').forEach((el) => {
-      el.onclick = () => selectJob(el.dataset.id);
+    select.appendChild(new Option('选择已有观察记录…', ''));
+    for (const job of state.jobs) {
+      const label = `#${text(job.id).slice(0, 10)} · ${text(job.target, '未知目标')} · ${jobStatusText(job.status)}`;
+      const option = new Option(label, text(job.id));
+      option.selected = text(job.id) === selected;
+      select.appendChild(option);
+    }
+  }
+
+  function filteredItems() {
+    const query = state.query.toLocaleLowerCase();
+    return state.items.filter((item) => {
+      if (state.tab !== 'all' && item.kind !== state.tab) return false;
+      if (state.evidenceState !== 'all' && item.state !== state.evidenceState) return false;
+      if (!query) return true;
+      return [item.label, kindText(item.kind), item.summary, item.source, item.rawRef, item.detail]
+        .join(' ').toLocaleLowerCase().includes(query);
     });
   }
 
-  async function selectJob(id) {
-    if (state.es) { state.es.close(); state.es = null; }
-    state.logs = [];
-    $('console').innerHTML = '';
-    state.cur = await api('/api/jobs/' + encodeURIComponent(id));
-    renderAll();
-    subscribe(id);
+  function renderAssets() {
+    const wrap = $('tablewrap');
+    const filtered = filteredItems();
+    $('filter-count').textContent = `当前 ${filtered.length} 条 / 共 ${state.items.length} 条`;
+    wrap.textContent = '';
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      setText(empty, 'strong', state.current && state.current.result ? '当前筛选没有证据条目' : '还没有目击记录');
+      setText(empty, 'span', state.current && state.current.result
+        ? '可以清除筛选；空列表不代表目标安全。'
+        : '选择已有观察记录后，每条资产都会落到接口来源与观察时间。');
+      wrap.appendChild(empty);
+      return;
+    }
+    for (const item of filtered) {
+      const row = document.createElement('article');
+      row.className = 'asset-row';
+      row.dataset.state = item.state;
+      row.setAttribute('data-sighting', item.sightingId || '');
+      const button = document.createElement('button');
+      button.className = 'asset-summary';
+      button.type = 'button';
+      button.setAttribute('aria-label', `打开${kindText(item.kind)}证据：${item.label}`);
+      button.addEventListener('click', () => openDetail(item, button));
+      const main = document.createElement('span');
+      main.className = 'asset-main';
+      setText(main, 'strong', item.label, 'asset-name');
+      setText(main, 'span', `${kindText(item.kind)} · ${item.source}`, 'asset-kind');
+      button.appendChild(main);
+      const badge = document.createElement('span');
+      badge.className = 'evidence-status asset-status';
+      badge.dataset.state = item.state;
+      badge.textContent = evidenceStateText(item.state);
+      button.appendChild(badge);
+      const arrow = document.createElement('span');
+      arrow.className = 'row-chevron';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '→';
+      button.appendChild(arrow);
+      row.appendChild(button);
+      setText(row, 'p', item.summary, 'asset-summary-line');
+      const meta = document.createElement('div');
+      meta.className = 'asset-meta';
+      setText(meta, 'span', `来源：${item.source}`);
+      setText(meta, 'span', `时间：${item.observedAt}`);
+      setText(meta, 'span', item.rawRef ? '原始记录：可定位产物' : '原始记录：未复核');
+      row.appendChild(meta);
+      wrap.appendChild(row);
+    }
+  }
+
+  function renderTabs() {
+    document.querySelectorAll('#tabs [data-tab]').forEach((button) => {
+      const active = button.dataset.tab === state.tab;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+    });
+  }
+
+  function clearFilter() {
+    state.tab = 'all';
+    state.query = '';
+    state.evidenceState = 'all';
+    $('filter').value = '';
+    $('state-filter').value = 'all';
+    renderTabs();
+    renderAssets();
+    announce('已清除证据筛选');
+  }
+
+  function openDetail(item, trigger) {
+    state.lastFocus = trigger || document.activeElement;
+    const panel = $('detail-panel');
+    const body = $('detail-body');
+    body.textContent = '';
+    setText(body, 'h3', item.label, 'detail-identity');
+    setText(body, 'p', `${kindText(item.kind)} · ${item.source}`, 'detail-subtitle');
+
+    const rawBlock = document.createElement('section');
+    rawBlock.className = 'detail-section detail-raw';
+    setText(rawBlock, 'h4', '原始记录 / 行', 'detail-section-title');
+    const raw = document.createElement('pre');
+    raw.className = 'raw-record evidence-scroll';
+    raw.textContent = item.detail || '未提供原始记录；该句只能标为未复核。';
+    rawBlock.appendChild(raw);
+    if (item.rawRef) {
+      const ref = setText(rawBlock, 'p', item.rawRef, 'raw-ref evidence-mono');
+      ref.title = item.rawRef;
+    } else {
+      setText(rawBlock, 'p', '未复核：当前接口没有提供可定位的原始记录路径。', 'raw-ref');
+    }
+    body.appendChild(rawBlock);
+
+    const stateBlock = document.createElement('section');
+    stateBlock.className = 'detail-section';
+    setText(stateBlock, 'h4', '状态', 'detail-section-title');
+    const stateBadge = document.createElement('span');
+    stateBadge.className = 'evidence-status';
+    stateBadge.dataset.state = item.state;
+    stateBadge.textContent = evidenceStateText(item.state);
+    stateBlock.appendChild(stateBadge);
+    body.appendChild(stateBlock);
+
+    const explanation = document.createElement('section');
+    explanation.className = 'detail-section';
+    setText(explanation, 'h4', '解释', 'detail-section-title');
+    setText(explanation, 'p', item.summary, 'detail-explanation');
+    setText(explanation, 'p', `观察时间：${item.observedAt}`, 'detail-explanation');
+    body.appendChild(explanation);
+
+    const actions = document.createElement('section');
+    actions.className = 'detail-section detail-actions';
+    setText(actions, 'h4', '可用动作', 'detail-section-title');
+    if (item.rawRef) {
+      const copy = document.createElement('button');
+      copy.className = 'evidence-button';
+      copy.type = 'button';
+      copy.textContent = '复制原始记录路径';
+      copy.addEventListener('click', () => copyRawRef(item.rawRef));
+      actions.appendChild(copy);
+    } else {
+      setText(actions, 'p', '没有可用的原始记录动作；保留为未复核。', 'detail-explanation');
+    }
+    body.appendChild(actions);
+
+    panel.hidden = false;
+    panel.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('detail-open');
+    $('detail-close').focus();
+    announce(`已打开证据：${item.label}`);
+  }
+
+  function closeDetail() {
+    const panel = $('detail-panel');
+    panel.hidden = true;
+    panel.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('detail-open');
+    const focus = state.lastFocus;
+    state.lastFocus = null;
+    if (focus && typeof focus.focus === 'function') focus.focus();
+    announce('已关闭证据详情');
+  }
+
+  async function copyRawRef(value) {
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      }
+    } catch (_) { copied = false; }
+    if (!copied) {
+      const input = document.createElement('textarea');
+      input.value = value;
+      input.setAttribute('readonly', '');
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      try { copied = document.execCommand('copy'); } catch (_) { copied = false; }
+      input.remove();
+    }
+    announce(copied ? '已复制原始记录路径' : '无法复制路径；原始路径已在详情中显示');
+  }
+
+  function coverageState(stateName) {
+    if (stateName === 'broken') return 'broken';
+    if (stateName === 'missing') return 'unknown';
+    if (stateName === 'empty') return 'warning';
+    if (stateName === 'hits') return 'reachable';
+    return 'unknown';
+  }
+
+  function filteredCoverageTargets(targets) {
+    const view = typeof window !== 'undefined' ? window.DitingCoverageView : null;
+    if (!view || typeof view.filterTargets !== 'function') return targets;
+    return view.filterTargets(targets, {
+      query: state.coverageQuery,
+      state: state.coverageState,
+    });
+  }
+
+  function renderCoverage() {
+    const wrap = $('coverage-wrap');
+    const summary = $('coverage-summary');
+    const coverage = state.coverage;
+    const count = $('coverage-filter-count');
+    wrap.textContent = '';
+    summary.textContent = '';
+    if (count) count.textContent = `显示 0 / ${coverage ? coverage.targets.length : 0} 个目标`;
+    if (!coverage) {
+      setText(summary, 'span', '覆盖矩阵：未复核');
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      setText(empty, 'strong', '覆盖矩阵不可用');
+      setText(empty, 'span', '本地只读端点没有返回覆盖数据，不能把缺失写成 0。');
+      wrap.appendChild(empty);
+      return;
+    }
+    if (coverage.summary) {
+      const entries = [['目标', 'targets'], ['格子', 'cells'], ['未跑', 'missing'], ['已跑无命中', 'empty'], ['命中格', 'hits'], ['损坏', 'broken']];
+      for (const [label, key] of entries) {
+        const stat = document.createElement('span');
+        stat.className = 'coverage-stat';
+        const value = coverage.summary[key];
+        setText(stat, 'b', value === null ? '—' : String(value));
+        setText(stat, 'span', label);
+        summary.appendChild(stat);
+      }
+    } else {
+      setText(summary, 'span', '覆盖汇总：未复核');
+    }
+    const targets = filteredCoverageTargets(coverage.targets);
+    if (count) count.textContent = `显示 ${targets.length} / ${coverage.targets.length} 个目标`;
+    if (!coverage.targets.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      setText(empty, 'strong', '还没有覆盖记录');
+      setText(empty, 'span', 'out/ 尚无目标产物；这是空态，不代表目标安全。');
+      wrap.appendChild(empty);
+      return;
+    }
+    if (!targets.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      setText(empty, 'strong', '当前筛选没有覆盖目标');
+      setText(empty, 'span', '可以清除覆盖筛选；空列表不代表目标安全。');
+      wrap.appendChild(empty);
+      return;
+    }
+    const table = document.createElement('table');
+    table.className = 'coverage-table';
+    const caption = document.createElement('caption');
+    caption.textContent = '目标 × 检查类型覆盖矩阵';
+    table.appendChild(caption);
+    const head = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    setText(headRow, 'th', '目标', 'coverage-target-head');
+    coverage.checks.forEach((check) => setText(headRow, 'th', check.name, 'coverage-check-head'));
+    setText(headRow, 'th', '缺口', 'coverage-check-head');
+    head.appendChild(headRow);
+    table.appendChild(head);
+    const body = document.createElement('tbody');
+    for (const target of targets) {
+      const row = document.createElement('tr');
+      const targetCell = document.createElement('th');
+      targetCell.scope = 'row';
+      const targetLabel = target.jobId ? document.createElement('button') : document.createElement('span');
+      targetLabel.className = target.jobId ? 'coverage-target-button' : 'coverage-target-label';
+      if (target.jobId) {
+        targetLabel.type = 'button';
+        targetLabel.addEventListener('click', () => selectJob(target.jobId));
+      }
+      targetLabel.textContent = target.target;
+      targetLabel.title = `${target.target} · 更新：${target.updated}`;
+      targetCell.appendChild(targetLabel);
+      setText(targetCell, 'small', `${target.kind === 'ip' ? 'IP' : '域名'} · ${target.updated}`);
+      row.appendChild(targetCell);
+      for (const check of coverage.checks) {
+        const cell = target.cells[check.key] || { state: 'missing', text: '未跑', detail: '没有产物记录' };
+        const td = document.createElement('td');
+        const status = document.createElement('span');
+        status.className = 'coverage-cell';
+        status.dataset.state = coverageState(text(cell.state));
+        status.textContent = text(cell.text, '未复核');
+        status.title = text(cell.detail, '未提供口径');
+        td.appendChild(status);
+        row.appendChild(td);
+      }
+      const missing = document.createElement('td');
+      missing.className = 'coverage-gap';
+      missing.textContent = target.missing === null ? '待确认' : `${target.missing} 项未跑`;
+      if (target.broken !== null && target.broken > 0) missing.textContent += ` · ${target.broken} 项损坏`;
+      row.appendChild(missing);
+      body.appendChild(row);
+    }
+    table.appendChild(body);
+    wrap.appendChild(table);
+    if (coverage.truncated) setText(wrap, 'p', '矩阵已达到本地行数上限，仍有目标未展示。', 'coverage-truncated');
+  }
+
+  function renderReceipt(job) {
+    const counters = rawCounters(job);
+    const coverageTarget = state.coverage && job
+      ? state.coverage.targets.find((target) => target.jobId === job.id || target.target === job.target)
+      : null;
+    $('receipt-materials').textContent = counters || '—';
+    $('receipt-missing').textContent = coverageTarget && coverageTarget.missing !== null ? String(coverageTarget.missing) : '—';
+    const unverified = state.items.length ? state.items.filter((item) => ['unknown', 'warning', 'passive', 'broken'].includes(item.state)).length : null;
+    $('receipt-unverified').textContent = unverified === null ? '—' : String(unverified);
+    $('receipt-metadata').textContent = job
+      ? `进程内 /api/jobs · ${text(state.env && state.env.version, '版本未提供')} · ${jobStatusText(job.status)}`
+      : `进程内 /api/jobs · ${text(state.env && state.env.version, '版本未提供')} · 待确认`;
+    $('outdir').textContent = text(job && job.out, '—');
+    $('outdir').title = text(job && job.out);
+    if (!job) $('receipt-next').textContent = '下一步：选择已有观察记录；观察不在此入口发起。';
+    else if (!job.result) $('receipt-next').textContent = '下一步：等待已有任务返回结果；结果返回前不生成结论。';
+    else if (coverageTarget && coverageTarget.missing !== null && coverageTarget.missing > 0) $('receipt-next').textContent = `下一步：补看覆盖缺口（${coverageTarget.missing} 项未跑），不要把缺口当成没有暴露。`;
+    else if (unverified !== null && unverified > 0) $('receipt-next').textContent = `下一步：回到 ${unverified} 条未复核/不可读材料的原始记录。`;
+    else $('receipt-next').textContent = '下一步：逐条抽查原始记录，再使用本地报告。';
+    $('reportbtn').hidden = !(job && TERMINAL.has(job.status));
+  }
+
+  function renderDrift() {
+    $('drift-copy').textContent = state.coverage && state.coverage.targets.length > 1
+      ? '已读取多个目标的覆盖快照；当前服务没有两次观察之间的稳定标识和差异端点，变化仍标为未复核。'
+      : '浏览器端只收到进程内任务快照，没有稳定的跨运行历史或差异接口；本页不把当前账本与历史目录推断为新增、消失或状态变化。';
+  }
+
+  function renderAll() {
+    const job = state.current;
+    state.items = adaptJob(job);
+    renderJobContext(job);
+    renderAnswer(job);
+    renderMetrics(job);
+    renderAssets();
+    renderCoverage();
+    renderDrift();
+    renderReceipt(job);
+    updateRecordSelect();
+    if (state.error) {
+      setViewState('error', state.error);
+    } else if (job && job.result && state.items.length === 0) {
+      setViewState('empty', '任务结果已返回，但没有目击记录；这不代表目标安全');
+    } else if (job && job.result) {
+      const hasUnverified = state.items.some((item) => ['unknown', 'warning', 'passive', 'broken'].includes(item.state));
+      setViewState(hasUnverified ? 'degraded' : 'ready', hasUnverified ? '记录已读取，部分证据仍待复核' : '已读取真实记录');
+    } else if (job) {
+      setViewState('degraded', '任务快照已读取，结果仍待返回');
+    } else if (state.jobs.length) {
+      setViewState('empty', '已有任务列表，但尚未选择观察记录');
+    } else {
+      setViewState('empty', '还没有本地观察记录');
+    }
   }
 
   function subscribe(id) {
-    const es = new EventSource('/api/jobs/' + encodeURIComponent(id) + '/events');
-    state.es = es;
-    es.onmessage = (ev) => {
-      let e;
-      try { e = JSON.parse(ev.data); } catch { return; }
-      if (e.type === 'log' && e.log) {
-        state.logs.push(e.log);
-        appendLog(e.log);
-      } else if (e.type === 'job' && e.job) {
-        state.cur = e.job;
-        state.logs = e.job.logs || state.logs;
-        renderAll(true);
-        if (['done', 'failed', 'stopped'].includes(e.job.status)) {
-          refreshJobs();
-          loadCoverage();
-          setTimeout(() => { if (state.es === es) { es.close(); state.es = null; } }, 600);
+    closeEvents();
+    const source = new EventSource(`/api/jobs/${encodeURIComponent(id)}/events`);
+    state.eventSource = source;
+    source.onmessage = (event) => {
+      let message;
+      try { message = JSON.parse(event.data); } catch (_) { return; }
+      if (message.type === 'job' && message.job && (!state.current || state.current.id === message.job.id)) {
+        state.current = message.job;
+        renderAll();
+        if (TERMINAL.has(message.job.status)) {
+          refreshJobs().catch(() => {});
+          window.setTimeout(() => {
+            if (state.eventSource === source) closeEvents();
+          }, 600);
         }
-      } else if (e.type === 'ai' && e.ai && state.cur) {
-        state.cur.ai = e.ai;
-        renderAI();
+      } else if (message.type === 'step' && message.step && state.current) {
+        const steps = Array.isArray(state.current.steps) ? state.current.steps.slice() : [];
+        const index = steps.findIndex((step) => step.key === message.step.key);
+        if (index >= 0) steps[index] = message.step;
+        else steps.push(message.step);
+        state.current = { ...state.current, steps };
+        renderJobContext(state.current);
+        renderAnswer(state.current);
       }
     };
-    es.onerror = () => { /* EventSource 自动重连；后端关流时静默 */ };
-  }
-
-  // ── 渲染 ───────────────────────────────────────────────────
-  function renderAll(withLogs) {
-    const j = state.cur;
-    if (!j) return;
-    const st = ['done', 'failed', 'stopped'].includes(j.status);
-    $('jobstate').textContent = cjk(JOB_STATUS, j.status);
-    $('jobstate').className = 'chip ' + j.status;
-    $('topmeta').textContent = `${j.target} · ${cjk(JOB_STATUS, j.status)} · ${fmtMs(j.elapsed_ms)}`;
-    $('gobtn').disabled = j.status === 'running' || j.status === 'queued';
-    $('stopbtn').hidden = !(j.status === 'running' || j.status === 'queued');
-    $('stopbtn').dataset.id = j.id;
-    $('aibtn').disabled = !(state.env && state.env.ai && state.env.ai.ready) || !st || !j.result;
-
-    renderSteps(j.steps || []);
-    renderStats(j);
-    renderTable();
-    renderAI();
-    renderJobList();
-    const outEl = $('outdir');
-    if (outEl) {
-      outEl.textContent = j.out || '—';
-      outEl.title = j.out || '';
-    }
-    $('reportbtn').hidden = !st; // 跑完才给导出
-    if (withLogs) {
-      const c = $('console');
-      c.innerHTML = '';
-      (state.logs || []).forEach(appendLog);
-    }
-  }
-
-  function renderSteps(steps) {
-    const box = $('steps');
-    if (!steps.length) {
-      box.innerHTML = '<div class="steps-empty">还没有任务。填个目标开始，或在终端直接跑：<code class="steps-cmd">diting all -t example.com</code></div>';
-      return;
-    }
-    box.innerHTML = steps.map((s) => `
-      <div class="step ${esc(s.status)}" title="${esc(s.msg || '')}">
-        <span class="dot ${esc(s.status)}"></span>
-        <span>${esc(s.name)}</span>
-        ${s.count ? `<span class="step-ms">${s.count}</span>` : ''}
-        ${s.ms ? `<span class="step-ms">${esc(fmtMs(s.ms))}</span>` : ''}
-      </div>`).join('');
-  }
-
-  function renderStats(j) {
-    const c = j.counters || {};
-    const set = (id, val, sub) => {
-      // 无值给 0 而不是破折号：一整排「—」会被读成「缺数据」，
-      // 0 读成「测过了，确实没有」，同样真实但更明确（口径见 design-review 反模式）。
-      $('c-' + id).textContent = val === undefined || val === null ? '0' : val;
-      if (sub !== undefined) $('s-' + id).textContent = sub;
-    };
-    const stepOf = (key) => (j.steps || []).find((s) => s.key === key) || {};
-    const isIP = j.kind === 'ip';
-    set('subs', isIP ? '—' : c.subs,
-      isIP ? 'IP 目标，跳过子域'
-        : (c.subs ? `${c.subs} 条（含存活验证）` : cjk(STEP_STATUS, stepOf('subdomain').status, '未开始')));
-
-    const ports = j.result && j.result.ports ? j.result.ports : [];
-    const svc = [...new Set(ports.map((p) => p.service).filter(Boolean))].slice(0, 3).join(' · ');
-    set('ports', c.ports, c.ports ? (svc || '已探测服务') : cjk(STEP_STATUS, stepOf('ports').status, '未开始'));
-
-    set('paths', c.paths, c.paths ? '可疑路径' : cjk(STEP_STATUS, stepOf('paths').status, '未开始'));
-
-    const apis = j.result && j.result.apis ? j.result.apis : [];
-    const hi = apis.filter((a) => a.risk === '高').length;
-    const mid = apis.filter((a) => a.risk === '中').length;
-    set('apis', c.apis, c.apis ? `高危 ${hi} · 中危 ${mid}` : cjk(STEP_STATUS, stepOf('api').status, '未开始'));
-    set('finger', c.finger, c.finger ? (j.result && j.result.finger || []).map((f) => f.name).join(' / ') : '未命中');
-    document.querySelectorAll('.stat').forEach((el) => el.classList.remove('hot'));
-    if (c.ports) document.querySelectorAll('.stat')[1].classList.add('hot');
-    syncStatsIdle();
-  }
-
-  // 空态紧凑条：五卡全 0/— 时收成单行；出现真实计数立即恢复大数字卡。
-  function syncStatsIdle() {
-    const vs = [...document.querySelectorAll('.stat-v')];
-    const idle = vs.length > 0 && vs.every((el) => ['0', '—', ''].includes(el.textContent.trim()));
-    $('stats').classList.toggle('idle', idle);
-  }
-
-  function appendLog(l) {
-    const c = $('console');
-    const near = c.scrollHeight - c.scrollTop - c.clientHeight < 60;
-    const div = document.createElement('div');
-    div.className = 'l';
-    const lvl = l.lvl || 'info';
-    div.innerHTML = `<span class="t">${esc(hhmmss(l.ts))}</span> <span class="${esc(lvl)}">${esc(l.msg)}</span>`;
-    c.appendChild(div);
-    while (c.childElementCount > 2000) c.removeChild(c.firstChild);
-    if (near) c.scrollTop = c.scrollHeight;
-  }
-
-  // ── 资产表 ─────────────────────────────────────────────────
-  function rows() {
-    const j = state.cur;
-    if (!j || !j.result) return { head: [], body: [] };
-    const r = j.result;
-    const f = state.filter.toLowerCase();
-    const match = (vals) => !f || vals.some((v) => String(v === null || v === undefined ? '' : v).toLowerCase().includes(f));
-
-    if (state.tab === 'ports') {
-      const list = (r.ports || []).filter((p) => match([p.port, p.service, p.banner]));
-      return {
-        head: ['端口', '服务', 'Banner'],
-        body: list.map((p) => `<tr>${td(p.port, { cls: 'k' })}${td(p.service)}${td(p.banner, { n: 70 })}</tr>`),
-      };
-    }
-    if (state.tab === 'paths') {
-      const list = (r.paths || []).filter((p) => match([p.path, p.status, p.verdict, p.ctype]));
-      return {
-        head: ['路径', '状态', '类型', '大小', '判定'],
-        body: list.map((p) => `<tr>${td(p.path, { cls: 'k' })}${td(p.status)}${td(p.ctype, { n: 26 })}${td(p.size)}${td(cjk(VERDICT, p.verdict, '—'), { chip: true, tone: 'mint' })}</tr>`),
-      };
-    }
-    if (state.tab === 'apis') {
-      const list = (r.apis || []).filter((a) => match([a.path, a.name, a.risk, a.marker]));
-      return {
-        head: ['端点', '名称', '风险', '状态', '证据标记'],
-        body: list.map((a) => `<tr>${td(a.path, { cls: 'k' })}${td(a.name, { n: 30 })}${td(cjk(RISK, a.risk), { chip: true, tone: a.risk === 'high' ? 'danger' : a.risk === 'medium' ? 'warn' : '' })}${td(a.status)}${td(a.marker, { n: 40 })}</tr>`),
-      };
-    }
-    const list = (r.subs || []).filter((s) => match([s.host, (s.ips || []).join(',')]));
-    return {
-      head: ['主机', 'IP', '存活', 'HTTP'],
-      body: list.map((s) => `<tr>${td(s.host, { cls: 'k' })}${td((s.ips || []).join(', '), { n: 30 })}${td(s.alive ? '存活' : '未响应', { chip: true, tone: s.alive ? 'mint' : '' })}${td(s.http && s.http.status ? `${s.http.status} ${cjk(VERDICT, '', '')}`.trim() : '—')}</tr>`),
+    source.onerror = () => {
+      if (state.current && !TERMINAL.has(state.current.status)) setViewState('degraded', '实时事件流不可用；已保留当前进程内快照');
     };
   }
 
-  function renderTable() {
-    const { head, body } = rows();
-    const wrap = $('tablewrap');
-    if (!body.length) {
-      wrap.innerHTML = `<div class="table-empty">${state.cur && state.cur.result ? '这一类暂无命中' : '暂无数据 —— 先跑一次测绘'}</div>`;
-      return;
+  async function regenerateAnswer() {
+    const job = state.current;
+    if (!job || !job.id) return;
+    const button = $('regenerate-answer');
+    if (button) button.disabled = true;
+    try {
+      state.current = await postJSON(`/api/jobs/${encodeURIComponent(job.id)}/answer`);
+      state.error = '';
+      renderAll();
+      announce('已从账本追加只读回答');
+    } catch (error) {
+      announce(`重新生成失败：${text(error.message, '未知错误')}`);
+    } finally {
+      if (button) button.disabled = false;
     }
-    wrap.innerHTML = `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody></table>`;
   }
 
-  // ── AI ─────────────────────────────────────────────────────
-  function renderAI() {
-    const j = state.cur;
-    const box = $('aibody');
-    if (!j) {
-      box.innerHTML = '<div class="ai-empty"><div class="ai-empty-t">还没有任务</div></div>';
-      return;
+  async function selectJob(id) {
+    if (!id) return;
+    try {
+      const job = await getJSON(`/api/jobs/${encodeURIComponent(id)}`);
+      state.current = job;
+      state.error = '';
+      renderAll();
+      subscribe(id);
+      announce(`已载入观察记录：${text(job.target, '未知目标')}`);
+    } catch (error) {
+      state.current = null;
+      closeEvents();
+      setViewState('error', `观察记录读取失败：${text(error.message, '未知错误')}`);
+      renderAll();
     }
-    let html = '';
-    if (j.ai && j.ai.markdown) {
-      html += `<div class="md">${renderMD(j.ai.markdown)}</div>
-        <div class="ai-meta">AI 研判 · ${esc(j.ai.model)} · ${esc(fmtMs(j.ai.ms))} · 仅供参考，实测以上方资产表为准</div>`;
-    } else if (j.result) {
-      html += `<div class="ai-empty">
-        <div class="ai-empty-t">实测已完成，等你点「一键研判」</div>
-        <div class="ai-empty-s">模型只读这份实测结果，按可利用性排序并给下一步补测动作。</div></div>`;
-    } else {
-      html += `<div class="ai-empty">
-        <div class="ai-empty-t">跑完一次测绘后，点「一键研判」</div>
-        <div class="ai-empty-s">AI 只看实测结果，按可利用性排序，并给出下一步补测动作。</div></div>`;
-    }
-    if (state.qa && state.qa.length) {
-      html += state.qa.map((q) => `<div class="qa"><div class="qa-q">问：${esc(q.q)}</div><div class="md">${renderMD(q.a)}</div></div>`).join('');
-    }
-    box.innerHTML = html;
-    box.scrollTop = 0;
   }
 
-  // ── 覆盖矩阵：目标 × 检查类型（只读 /api/coverage，不触发扫描）──
-  // 三态：missing 未跑（盲区，最醒目）/ empty 已跑无命中 / hits 命中 N。
-  let covData = null;
+  async function refreshJobs() {
+    const response = await getJSON('/api/jobs');
+    state.jobs = Array.isArray(response) ? response : (Array.isArray(response && response.jobs) ? response.jobs : []);
+    updateRecordSelect();
+    if (!state.current && state.jobs.length) await selectJob(state.jobs[0].id);
+    return state.jobs;
+  }
+
   async function loadCoverage() {
     try {
-      covData = await api('/api/coverage');
+      state.coverage = adaptCoverage(await getJSON('/api/coverage'));
       renderCoverage();
-    } catch (e) {
-      $('covwrap').innerHTML = `<div class="table-empty">覆盖数据加载失败：${esc(e.message)}</div>`;
+      renderDrift();
+      renderReceipt(state.current);
+    } catch (error) {
+      state.coverage = null;
+      renderCoverage();
+      renderDrift();
+      setViewState(state.current ? 'degraded' : 'error', `覆盖矩阵读取失败：${text(error.message, '未知错误')}`);
     }
   }
-  function renderCoverage() {
-    if (!covData) return;
-    const s = covData.summary || {};
-    const sum = $('cov-sum');
-    sum.textContent = `${s.targets || 0} 目标 · 盲区 ${s.missing || 0}`;
-    sum.className = 'chip ' + ((s.missing || 0) > 0 ? 'failed' : 'done');
-    sum.title = `共 ${s.cells || 0} 格：未跑 ${s.missing || 0} · 已跑无命中 ${s.empty || 0} · 命中 ${s.hits || 0}`;
-    const wrap = $('covwrap');
-    const targets = covData.targets || [];
-    if (!targets.length) {
-      wrap.innerHTML = '<div class="table-empty">还没有测绘产物。发起一次测绘，或把 CLI 的 out/ 目录放到服务工作目录下。</div>';
-      return;
+
+  async function boot() {
+    setViewState('booting');
+    try {
+      state.env = await getJSON('/api/env');
+      updateVersion();
+      await Promise.all([refreshJobs(), loadCoverage()]);
+      if (!state.current) renderAll();
+      announce(state.jobs.length ? '已读取进程内观察记录' : '还没有本地观察记录');
+    } catch (error) {
+      setRuntime('failed', '本地服务不可用');
+      setViewState('error', `本地记录读取失败：${text(error.message, '无法连接本地服务')}`);
+      renderAll();
     }
-    const checks = covData.checks || [];
-    let html = '<table class="cov"><caption class="cov-cap">覆盖矩阵：每行一个目标，每列一类检查；未跑的格子是盲区</caption><thead><tr><th class="cov-th-target" scope="col">目标</th>';
-    checks.forEach((c) => { html += `<th scope="col">${esc(c.name)}</th>`; });
-    html += '</tr></thead><tbody>';
-    targets.forEach((t) => {
-      const cells = t.cells || {};
-      const linked = !!t.job_id;
-      const nameTag = linked ? 'button' : 'div';
-      html += `<tr><th class="cov-target" scope="row"><${nameTag} class="cov-t-btn${linked ? '' : ' static'}"${linked ? ` type="button" data-job="${esc(t.job_id)}" title="查看任务 ${esc(t.job_id)}"` : ''}>`;
-      html += `<span class="cov-t-name">${esc(t.target)}</span><span class="cov-t-meta">`;
-      html += `<span class="tag">${t.kind === 'ip' ? 'IP' : '域名'}</span>`;
-      if (t.job_status === 'running' || t.job_status === 'queued') {
-        html += `<span class="dot ${esc(t.job_status)}"></span><span>${t.job_status === 'running' ? '在跑' : '排队'}</span>`;
-      }
-      html += t.missing > 0
-        ? `<span class="cov-blind">盲区 ${t.missing}</span>`
-        : '<span class="cov-full"><i class="cov-okdot"></i>全覆盖</span>';
-      html += `</span></${nameTag}></th>`;
-      checks.forEach((c) => {
-        const cell = cells[c.key] || { state: 'missing', text: '未跑', detail: '' };
-        const tip = esc(cell.detail || cell.text);
-        html += `<td class="cov-cell ${esc(cell.state)}" title="${tip}" aria-label="${esc(t.target)} · ${esc(c.name)}：${tip}"><span class="cov-box">`;
-        if (cell.state === 'missing') html += '<i class="cov-dot"></i>';
-        html += `<span>${esc(cell.text)}</span>`;
-        if (cell.partial) html += '<i class="cov-partial"></i>';
-        html += '</span></td>';
-      });
-      html += '</tr>';
-    });
-    html += '</tbody></table>';
-    wrap.innerHTML = html;
-    wrap.querySelectorAll('.cov-t-btn[data-job]').forEach((b) => {
-      b.addEventListener('click', () => {
-        selectJob(b.dataset.job);
-        const panel = document.querySelector('.console-panel');
-        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    });
   }
 
-  // ── 事件绑定 ───────────────────────────────────────────────
-  $('scanform').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const target = $('target').value.trim();
-    if (!target) { $('target').focus(); return; }
-    $('gobtn').disabled = true;
-    try {
-      const job = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ target }) });
-      state.cur = job;
-      state.qa = [];
-      await refreshJobs();
-      await selectJob(job.id);
-      $('target').value = '';
-    } catch (e) {
-      $('topmeta').textContent = '启动失败：' + e.message;
-      $('gobtn').disabled = false;
+  $('record-select').addEventListener('change', (event) => {
+    if (event.target.value) selectJob(event.target.value);
+  });
+
+  $('tabs').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-tab]');
+    if (!button || !TAB_KINDS.has(button.dataset.tab)) return;
+    state.tab = button.dataset.tab;
+    renderTabs();
+    renderAssets();
+    announce(`已筛选${button.textContent}证据`);
+  });
+
+  $('filter').addEventListener('input', (event) => {
+    state.query = event.target.value.trim();
+    renderAssets();
+  });
+
+  $('state-filter').addEventListener('change', (event) => {
+    state.evidenceState = EVIDENCE_STATES.has(event.target.value) ? event.target.value : 'all';
+    renderAssets();
+    announce(`已按${state.evidenceState === 'all' ? '全部状态' : evidenceStateText(state.evidenceState)}筛选`);
+  });
+
+  $('coverage-filter').addEventListener('input', (event) => {
+    state.coverageQuery = event.target.value.trim();
+    renderCoverage();
+  });
+
+  $('coverage-state-filter').addEventListener('change', (event) => {
+    state.coverageState = COVERAGE_STATES.has(event.target.value) ? event.target.value : 'all';
+    renderCoverage();
+    announce(`已按${state.coverageState === 'all' ? '全部状态' : event.target.options[event.target.selectedIndex].textContent}筛选覆盖目标`);
+  });
+
+  $('coverage-clear-filter').addEventListener('click', () => {
+    state.coverageQuery = '';
+    state.coverageState = 'all';
+    $('coverage-filter').value = '';
+    $('coverage-state-filter').value = 'all';
+    renderCoverage();
+    announce('已清除覆盖筛选');
+  });
+
+  $('clear-filter').addEventListener('click', clearFilter);
+  $('regenerate-answer').addEventListener('click', regenerateAnswer);
+  $('detail-close').addEventListener('click', closeDetail);
+  $('detail-scrim').addEventListener('click', closeDetail);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !$('detail-panel').hidden) {
+      event.preventDefault();
+      closeDetail();
     }
   });
 
-  $('stopbtn').addEventListener('click', async () => {
-    const id = $('stopbtn').dataset.id;
-    if (!id) return;
-    $('stopbtn').disabled = true;
-    try { state.cur = await api('/api/jobs/' + encodeURIComponent(id) + '/stop', { method: 'POST' }); renderAll(); }
-    catch (e) { $('topmeta').textContent = '停止失败：' + e.message; }
-    $('stopbtn').disabled = false;
+  document.querySelectorAll('.answer-metric').forEach((button) => {
+    button.addEventListener('click', () => {
+      const layer = button.dataset.layer;
+      state.tab = 'all';
+      state.evidenceState = layer === 'confirmed' ? 'confirmed' : layer === 'reachable' ? 'reachable' : 'passive';
+      $('state-filter').value = state.evidenceState;
+      renderTabs();
+      renderAssets();
+      $('ledger-title').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      announce(`已进入${button.querySelector('.metric-label').textContent}证据视图`);
+    });
   });
-
-  $('aibtn').addEventListener('click', async () => {
-    const j = state.cur;
-    if (!j) return;
-    $('aibtn').disabled = true;
-    $('aibtn').textContent = '研判中…';
-    try {
-      const rep = await api('/api/ai/analyze', { method: 'POST', body: JSON.stringify({ id: j.id }) });
-      j.ai = rep;
-      renderAI();
-    } catch (e) {
-      $('aibody').innerHTML = `<div class="ai-empty"><div class="ai-empty-t">研判失败</div><div class="ai-empty-s">${esc(e.message)}</div></div>`;
-    }
-    $('aibtn').textContent = '一键研判';
-    $('aibtn').disabled = false;
-  });
-
-  $('askform').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const q = $('askq').value.trim();
-    if (!q || !state.cur) return;
-    $('askq').value = '';
-    state.qa = state.qa || [];
-    const item = { q, a: '思考中…' };
-    state.qa.push(item);
-    renderAI();
-    try {
-      const r = await api('/api/ai/ask', { method: 'POST', body: JSON.stringify({ id: state.cur.id, q }) });
-      item.a = r.answer;
-    } catch (e) {
-      item.a = '**失败**：' + e.message;
-    }
-    renderAI();
-  });
-
-  $('tabs').addEventListener('click', (ev) => {
-    const btn = ev.target.closest('.tab');
-    if (!btn) return;
-    state.tab = btn.dataset.tab;
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === btn));
-    renderTable();
-  });
-
-  $('filter').addEventListener('input', (ev) => {
-    state.filter = ev.target.value.trim();
-    renderTable();
-  });
-
-  $('cov-refresh').addEventListener('click', loadCoverage);
 
   $('reportbtn').addEventListener('click', () => {
-    if (!state.cur) return;
-    window.open('/api/jobs/' + encodeURIComponent(state.cur.id) + '/report.md', '_blank');
+    if (!state.current || !TERMINAL.has(state.current.status)) return;
+    window.open(`/api/jobs/${encodeURIComponent(state.current.id)}/report.md`, '_blank', 'noopener');
   });
 
-  document.querySelectorAll('.nav-item').forEach((b) => {
-    b.addEventListener('click', () => {
-      document.querySelectorAll('.nav-item').forEach((x) => x.classList.toggle('active', x === b));
-      const el = $(b.dataset.jump);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  });
-
-  // ── 主题切换：两套色板（纸白 / 石墨），localStorage 记忆（默认纸白）──
-  const THEMES = ['light', 'slate'];
-  const DEFAULT_THEME = 'light';
-  function applyTheme(id) {
-    if (!THEMES.includes(id)) id = DEFAULT_THEME;
-    document.documentElement.dataset.theme = id;
-    try { localStorage.setItem('diting-theme', id); } catch (e) {}
-    document.querySelectorAll('[data-theme-set]').forEach((b) => {
-      b.classList.toggle('on', b.dataset.themeSet === id);
-    });
-  }
-  $('themeswitch').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-theme-set]');
-    if (b) applyTheme(b.dataset.themeSet);
-  });
-  applyTheme(document.documentElement.dataset.theme || DEFAULT_THEME);
-
+  // 单一高对比主题：答复卡要可打印、可投屏，多一套主题就多一套对比度要验。
+  // 设计裁剪第 6 条（砍主题切换与装饰性仪表盘）——不要把这个开关加回来。
+  document.documentElement.dataset.theme = 'dark';
+  window.addEventListener('beforeunload', closeEvents);
   boot();
 })();

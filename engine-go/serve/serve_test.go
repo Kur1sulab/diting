@@ -163,7 +163,9 @@ func TestHandlers(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/jobs", strings.NewReader(`{"target":""}`)))
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8788/api/jobs", strings.NewReader(`{"target":""}`))
+	req.Header.Set("Content-Type", "application/json")
+	mux.ServeHTTP(rec, req)
 	if rec.Code != 400 {
 		t.Errorf("空目标应 400，实际 %d", rec.Code)
 	}
@@ -181,6 +183,22 @@ func TestHandlers(t *testing.T) {
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
 		t.Errorf("首页 Content-Type = %s", ct)
+	}
+	html := rec.Body.String()
+	for _, keyword := range []string{"已确认外部资产", "当前可达", "仅被动线索·待确认", "目击", "待确认"} {
+		if !strings.Contains(html, keyword) {
+			t.Errorf("首页缺少暴露面答复卡关键词 %q", keyword)
+		}
+	}
+	for _, keyword := range []string{"覆盖与缺口", "coverage-filter", "coverage-state-filter", "coverage-clear-filter", "/coverage-view.js"} {
+		if !strings.Contains(html, keyword) {
+			t.Errorf("首页缺少只读覆盖筛选入口 %q", keyword)
+		}
+	}
+	for _, removed := range []string{"AI 研判"} {
+		if strings.Contains(html, removed) {
+			t.Errorf("首页仍暴露已移除的控制台入口 %q", removed)
+		}
 	}
 	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
 		t.Errorf("本地页面必须禁缓存，实际 %q", cc)

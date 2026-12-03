@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
@@ -37,10 +39,11 @@ type Server struct {
 
 // Run 是 `diting serve` 的入口。
 //
-//	diting serve [--addr 127.0.0.1:8788] [--open]
+//	diting serve [--addr 127.0.0.1:8788] [--open] [--allow-remote]
 func Run(args []string) int {
 	addr := "127.0.0.1:8788"
 	open := false
+	allowRemote := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--addr", "-addr":
@@ -50,10 +53,12 @@ func Run(args []string) int {
 			}
 		case "--open", "-open":
 			open = true
+		case "--allow-remote", "-allow-remote":
+			allowRemote = true
 		case "--help", "-h", "help":
 			fmt.Print(`diting serve —— Web 控制台
 
-  diting serve [--addr 127.0.0.1:8788] [--open]
+  diting serve [--addr 127.0.0.1:8788] [--open] [--allow-remote]
 
 环境变量（AI 研判 / 问答；旧名 DITING_AI_* 仍兼容读取）:
   DITING_AI_BASE    OpenAI 兼容端点，默认 https://api.openai.com/v1
@@ -74,6 +79,10 @@ func Run(args []string) int {
 		ai:       LoadAIConfig(),
 		subsFn:   subdomain.RunContext,
 		verifyFn: subdomain.RunVerifyContext,
+	}
+	if !allowRemote && !isLoopbackBind(addr) {
+		fmt.Printf("[!] refusing non-loopback bind %q; use --allow-remote to enable it\n", addr)
+		return 2
 	}
 	mux := buildMux(srv)
 	hs := &http.Server{
@@ -140,6 +149,7 @@ func buildMux(srv *Server) http.Handler {
 	mux.HandleFunc("GET /api/jobs", srv.hList)
 	mux.HandleFunc("POST /api/jobs", srv.hCreate)
 	mux.HandleFunc("GET /api/jobs/{id}", srv.hDetail)
+	mux.HandleFunc("POST /api/jobs/{id}/answer", srv.hAnswer)
 	mux.HandleFunc("POST /api/jobs/{id}/stop", srv.hStop)
 	mux.HandleFunc("GET /api/jobs/{id}/events", srv.hEvents)
 	mux.HandleFunc("GET /api/coverage", srv.handleCoverage)
@@ -147,7 +157,166 @@ func buildMux(srv *Server) http.Handler {
 	mux.HandleFunc("POST /api/ai/ask", srv.hAsk)
 	mux.HandleFunc("GET /api/jobs/{id}/report.md", srv.hReport)
 	mux.HandleFunc("/", srv.hStatic)
-	return noCache(mux)
+	return noCache(csrfProtection(mux))
+}
+
+func isLoopbackBind(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+func csrfProtection(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isStateChangingMethod(r.Method) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		fetchSites := r.Header.Values("Sec-Fetch-Site")
+		if len(fetchSites) > 1 {
+			writeCSRFError(w, "CSRF fetch metadata check failed")
+			return
+		}
+		if len(fetchSites) == 1 {
+			site := strings.ToLower(strings.TrimSpace(fetchSites[0]))
+			if site != "same-origin" && site != "none" {
+				writeCSRFError(w, "CSRF cross-origin request rejected")
+				return
+			}
+		}
+
+		origins := r.Header.Values("Origin")
+		if len(origins) > 1 {
+			writeCSRFError(w, "CSRF origin check failed")
+			return
+		}
+		origin := ""
+		if len(origins) == 1 {
+			origin = strings.TrimSpace(origins[0])
+		}
+		if origin != "" {
+			if !sameOrigin(r, origin) {
+				writeCSRFError(w, "CSRF origin check failed")
+				return
+			}
+		} else {
+			contentTypes := r.Header.Values("Content-Type")
+			if len(contentTypes) != 1 || !isJSONContentType(contentTypes[0]) {
+				writeCSRFError(w, "CSRF origin check failed")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeCSRFError(w http.ResponseWriter, message string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write([]byte(message + "\n"))
+}
+
+func isStateChangingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+func isJSONContentType(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	return err == nil && strings.EqualFold(mediaType, "application/json")
+}
+
+func sameOrigin(r *http.Request, origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.User != nil || u.Scheme == "" || u.Host == "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Path != "" {
+		return false
+	}
+	requestScheme := "http"
+	if r.TLS != nil {
+		requestScheme = "https"
+	}
+	if !strings.EqualFold(u.Scheme, requestScheme) {
+		return false
+	}
+	requestHost := r.Host
+	if requestHost == "" && r.URL != nil {
+		requestHost = r.URL.Host
+	}
+	requestAuthority, ok := canonicalAuthority(requestHost, requestScheme)
+	if !ok {
+		return false
+	}
+	originAuthority, ok := canonicalAuthority(u.Host, u.Scheme)
+	return ok && requestAuthority == originAuthority
+}
+
+func canonicalAuthority(rawHost, scheme string) (string, bool) {
+	rawHost = strings.TrimSpace(rawHost)
+	if rawHost == "" || strings.Contains(rawHost, "@") {
+		return "", false
+	}
+
+	host, port := rawHost, ""
+	if strings.HasPrefix(rawHost, "[") {
+		end := strings.IndexByte(rawHost, ']')
+		if end < 0 {
+			return "", false
+		}
+		host = rawHost[1:end]
+		rest := rawHost[end+1:]
+		if rest != "" {
+			if !strings.HasPrefix(rest, ":") {
+				return "", false
+			}
+			port = rest[1:]
+		}
+	} else if strings.Count(rawHost, ":") == 1 {
+		parts := strings.SplitN(rawHost, ":", 2)
+		host, port = parts[0], parts[1]
+	} else if strings.Count(rawHost, ":") > 1 {
+		return "", false
+	}
+	if host == "" || strings.ContainsAny(host, "/?#") {
+		return "", false
+	}
+	host = strings.ToLower(host)
+	if ip := net.ParseIP(host); ip != nil {
+		host = ip.String()
+	}
+	if port == "" {
+		switch strings.ToLower(scheme) {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		default:
+			return "", false
+		}
+	} else {
+		portNum, err := strconv.Atoi(port)
+		if err != nil || portNum < 1 || portNum > 65535 {
+			return "", false
+		}
+		port = strconv.Itoa(portNum)
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return host + ":" + port, true
 }
 
 func aiStatusLine(c AIConfig) string {
@@ -235,6 +404,65 @@ func (s *Server) hDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, j.View())
+}
+
+// hAnswer appends a fresh answer derived only from the existing ledger. The
+// request has no editable answer payload: wording, counts and receipt remain
+// facts owned by the persisted ledger.
+func (s *Server) hAnswer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		errJSON(w, http.StatusMethodNotAllowed, "只支持 POST")
+		return
+	}
+	id := r.PathValue("id")
+	if id == "" {
+		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		if len(parts) >= 3 && parts[0] == "api" && parts[1] == "jobs" {
+			id = parts[2]
+		}
+	}
+	j, ok := s.store.Get(id)
+	if !ok {
+		errJSON(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	gate := j.terminalMutex()
+	gate.Lock()
+	defer gate.Unlock()
+
+	j.mu.Lock()
+	ledger := j.ledger
+	ledgerFile := j.ledgerFile
+	if ledger == nil && ledgerFile != "" {
+		loaded, err := loadLedger(ledgerFile, ledgerRoot(j.Target))
+		if err != nil {
+			j.mu.Unlock()
+			errJSON(w, http.StatusInternalServerError, "账本读取失败")
+			return
+		}
+		ledger = loaded
+		j.ledger = loaded
+	}
+	j.mu.Unlock()
+	if ledger == nil {
+		errJSON(w, http.StatusConflict, "当前任务没有可重新生成的账本回答")
+		return
+	}
+	if ledger.LatestAnswer() == nil {
+		errJSON(w, http.StatusConflict, "当前任务没有可重新生成的账本回答")
+		return
+	}
+	if ledger.RegenerateLatest(time.Now().UTC()) == nil {
+		errJSON(w, http.StatusConflict, "当前任务没有可重新生成的账本回答")
+		return
+	}
+	if ledgerFile != "" {
+		if err := saveLedger(ledgerFile, ledger); err != nil {
+			errJSON(w, http.StatusInternalServerError, "账本写入失败")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, j.View())
 }
 
 func (s *Server) hStop(w http.ResponseWriter, r *http.Request) {

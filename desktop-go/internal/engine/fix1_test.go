@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"diting-desktop/internal/testutil"
 )
 
 func TestResolvePythonSkipsWindowsAppsStub(t *testing.T) {
@@ -43,14 +45,11 @@ func TestResolvePythonAllStubsFails(t *testing.T) {
 }
 
 func TestStopAfterProcessExitIsIdempotent(t *testing.T) {
-	if !isWindows() {
-		t.Skip("假进程用例基于 cmd，仅 Windows")
-	}
 	dir := t.TempDir()
 	writeEngineStub(t, dir)
 	r := NewRunner(dir, dir, "")
 	r.Command = func(name string, args ...string) *exec.Cmd {
-		return exec.Command("cmd", "/c", "exit", "/b", "0") // 立即退出
+		return testutil.ExitZero() // 跨平台「立即退出」假进程 // 立即退出
 	}
 	r.SetSink(newFakeSink())
 	if err := r.Start("t-exit", "icp", "xycovo.com", nil); err != nil {
@@ -71,10 +70,7 @@ func TestStopAfterProcessExitIsIdempotent(t *testing.T) {
 }
 
 func TestKillTreeOnExitedProcessIsNil(t *testing.T) {
-	if !isWindows() {
-		t.Skip("假进程用例基于 cmd，仅 Windows")
-	}
-	c := exec.Command("cmd", "/c", "exit", "/b", "0")
+	c := testutil.ExitZero() // 跨平台：跑测试二进制里不存在的用例即退出
 	if err := c.Start(); err != nil {
 		t.Fatal(err)
 	}

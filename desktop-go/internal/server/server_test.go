@@ -15,6 +15,8 @@ import (
 
 	"diting-desktop/internal/engine"
 	"diting-desktop/internal/store"
+
+	"diting-desktop/internal/testutil"
 )
 
 // newTestHandler 组装一套离线依赖：假 python（cmd /c exit 0 立即退出，零外网）+ 临时目录。
@@ -35,9 +37,10 @@ func newTestHandler(t *testing.T) (http.Handler, *store.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := engine.NewRunner(repoRoot, dataDir, "cmd") // 假 python；Command 覆盖后不真跑 cmd
+	r := engine.NewRunner(repoRoot, dataDir, "testutil") // 假 python；Command 覆盖后不真跑
 	r.Command = func(name string, args ...string) *exec.Cmd {
-		return exec.Command("cmd", "/c", "exit", "/b", "0")
+		// 跨平台假进程：测试二进制跑一个不存在的用例即退出（不再依赖 Windows 的 cmd.exe）
+		return testutil.ExitZero()
 	}
 	h := New(Deps{
 		Store:    st,

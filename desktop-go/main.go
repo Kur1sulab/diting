@@ -1,3 +1,5 @@
+//go:build windows
+
 // diting-desktop —— diting 桌面壳（go-webview2）。
 //
 // 形态：纯工具。Go 起 127.0.0.1 本地服务（六接口 + 内嵌前端），

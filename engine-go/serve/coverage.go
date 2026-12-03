@@ -2,14 +2,14 @@
 //
 // 回答「这块资产我测了没有」：主区指标卡只有总量（子域 N / 端口 N …），
 // 表达不了盲区——某目标端口测了、敏感路径一次没跑，总量视图里看不出来。
-// 本文件把 out/ 下每个目标目录的产物文件翻译成三态格子：
+// 本文件把 out/ 下每个目标目录的产物文件翻译成四态格子：
 //
 //	missing 未跑      —— 产物文件不存在（该检查从未在此目标上执行）
 //	empty   已跑无命中 —— 产物存在且命中计数为 0（各模块 0 命中也写盘，已核对）
 //	hits    命中 N    —— 产物存在且计数 > 0
+//	broken  产物损坏 —— 产物存在但读取/解析失败，不能当作 0 项
 //
-// 纪律：纯只读。不触发任何扫描、不改引擎行为、不写任何文件；只 os.ReadDir /
-// os.ReadFile 现有产物。目录名来自磁盘（建目录时已过 cli.OutdirName 清洗），
+// 纪律：纯只读。不触发任何扫描、不改引擎行为、不写任何文件；只读现有目录和产物。
 // 本 API 无用户输入参数，无路径穿越面。服务仍只绑 127.0.0.1。
 package serve
 
@@ -30,7 +30,7 @@ import (
 )
 
 // 单文件读取上限：产物正常在 KB~MB 级；防病态大文件把内存吃光。
-// 超限按「解析失败」处理（格子仍算已跑——文件确实存在）。
+// 超限按「产物损坏」处理（格子仍算已跑——文件确实存在）。
 const coverageReadCap = 16 << 20
 
 // CoverageCheck 矩阵横轴：7 类检查（与任务口径一致）。
@@ -57,7 +57,7 @@ var baselineArtifacts = []string{
 	"sslchain", "dnsrec", "whois", "geoasn",
 }
 
-// CoverageCell 一个格子。Text 是最终显示文案（未跑 / 0 / N / k/8），
+// CoverageCell 一个格子。Text 是最终显示文案（未跑 / 0 / N / k/8 / 损坏），
 // Detail 进悬停提示，说明计数口径。
 type CoverageCell struct {
 	State   string `json:"state"`
@@ -69,22 +69,24 @@ type CoverageCell struct {
 
 // CoverageTarget 矩阵纵轴：out/ 下一个目标目录 = 一行。
 type CoverageTarget struct {
-	Target    string                  `json:"target"` // 目录名（清洗后的目标）
-	Kind      string                  `json:"kind"`   // domain | ip
+	Target    string                  `json:"target"`  // 目录名（清洗后的目标）
+	Kind      string                  `json:"kind"`    // domain | ip
 	Updated   string                  `json:"updated"` // 最新产物 mtime（RFC3339）
 	Cells     map[string]CoverageCell `json:"cells"`
 	Missing   int                     `json:"missing"` // 未跑检查数（盲区）
+	Broken    int                     `json:"broken"`  // 产物存在但读取/解析失败的检查数
 	JobID     string                  `json:"job_id,omitempty"`
 	JobStatus string                  `json:"job_status,omitempty"`
 }
 
-// CoverageSummary 全矩阵三态计数（面板徽章用）。
+// CoverageSummary 全矩阵四态计数（面板徽章用）。
 type CoverageSummary struct {
 	Targets int `json:"targets"`
 	Cells   int `json:"cells"`
 	Missing int `json:"missing"`
 	Empty   int `json:"empty"`
 	Hits    int `json:"hits"`
+	Broken  int `json:"broken"`
 }
 
 // CoverageView GET /api/coverage 的响应。
@@ -151,6 +153,9 @@ func coverageAt(root string, jobs []*JobView) CoverageView {
 			if c.State == "missing" {
 				t.Missing++
 			}
+			if c.State == "broken" {
+				t.Broken++
+			}
 		}
 		if j := jobByDir[name]; j != nil {
 			t.JobID, t.JobStatus = j.ID, j.Status
@@ -180,6 +185,8 @@ func coverageAt(root string, jobs []*JobView) CoverageView {
 				v.Summary.Empty++
 			case "hits":
 				v.Summary.Hits++
+			case "broken":
+				v.Summary.Broken++
 			}
 		}
 	}
@@ -232,121 +239,166 @@ func coverageUpdated(dir string) string {
 	return latest.Format(time.RFC3339)
 }
 
-// coverageCells 逐检查读产物 → 三态格子。文件存在 = 已跑（各模块 0 命中也写盘：
+// coverageCells 逐检查读产物 → 四态格子。文件存在 = 已跑（各模块 0 命中也写盘：
 // subdomain.go:256 / portscan.go:429 / fingerprint.go:149 / paths.go:129 /
-// apiunauth.go:370 / jsintel.go:837 均无条件 SafeWrite）；解析失败不改变
-// 「已跑」事实，计数记 0 并在 Detail 里说明。
+// apiunauth.go:370 / jsintel.go:837 均无条件 SafeWrite）；读取或解析失败标记
+// broken，不把损坏产物伪装成有效的 0 命中。
 func coverageCells(dir string) map[string]CoverageCell {
 	cells := make(map[string]CoverageCell, len(coverageChecks))
 
 	// 子域：subdomains.txt 非空行数（与前端指标卡同口径）。
-	if lines, ok := coverageReadFile(filepath.Join(dir, "subdomains.txt")); ok {
+	subs := coverageReadFile(filepath.Join(dir, "subdomains.txt"))
+	switch subs.State {
+	case coverageReadMissing:
+		cells["subs"] = covMissing("未跑 —— 无 subdomains.txt 产物")
+	case coverageReadBroken:
+		cells["subs"] = covBroken(subs.Detail)
+	default:
 		n := 0
-		sc := bufio.NewScanner(bytes.NewReader(lines))
+		sc := bufio.NewScanner(bytes.NewReader(subs.Data))
 		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 		for sc.Scan() {
 			if strings.TrimSpace(sc.Text()) != "" {
 				n++
 			}
 		}
-		cells["subs"] = covCell(n, "枚举到 "+itoa(n)+" 个子域（subdomains.txt）")
-	} else {
-		cells["subs"] = covMissing("未跑 —— 无 subdomains.txt 产物")
+		if err := sc.Err(); err != nil {
+			cells["subs"] = covBroken("subdomains.txt 读取失败：" + err.Error())
+		} else {
+			cells["subs"] = covCell(n, "枚举到 "+itoa(n)+" 个子域（subdomains.txt）")
+		}
 	}
 
 	// 端口：ports.json 的 open 数组长度；scanned 进提示（「只测了 3 个」的口径）。
-	if raw, ok := coverageReadFile(filepath.Join(dir, "ports.json")); ok {
+	ports := coverageReadFile(filepath.Join(dir, "ports.json"))
+	switch ports.State {
+	case coverageReadMissing:
+		cells["ports"] = covMissing("未跑 —— 无 ports.json 产物")
+	case coverageReadBroken:
+		cells["ports"] = covBroken(ports.Detail)
+	default:
 		var doc struct {
 			Scanned int               `json:"scanned"`
 			Open    []json.RawMessage `json:"open"`
 		}
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			cells["ports"] = covBroken("ports.json 存在但解析失败")
+		if err := json.Unmarshal(ports.Data, &doc); err != nil {
+			cells["ports"] = covBroken("ports.json 存在但解析失败：" + err.Error())
 		} else {
 			cells["ports"] = covCell(len(doc.Open),
 				"开放 "+itoa(len(doc.Open))+" 个 · 扫描 "+itoa(doc.Scanned)+" 个端口（ports.json）")
 		}
-	} else {
-		cells["ports"] = covMissing("未跑 —— 无 ports.json 产物")
 	}
 
 	// 指纹：fingerprint.json 顶层数组长度。
-	if raw, ok := coverageReadFile(filepath.Join(dir, "fingerprint.json")); ok {
+	finger := coverageReadFile(filepath.Join(dir, "fingerprint.json"))
+	switch finger.State {
+	case coverageReadMissing:
+		cells["finger"] = covMissing("未跑 —— 无 fingerprint.json 产物")
+	case coverageReadBroken:
+		cells["finger"] = covBroken(finger.Detail)
+	default:
 		var hits []json.RawMessage
-		if err := json.Unmarshal(raw, &hits); err != nil {
-			cells["finger"] = covBroken("fingerprint.json 存在但解析失败")
+		if err := json.Unmarshal(finger.Data, &hits); err != nil {
+			cells["finger"] = covBroken("fingerprint.json 存在但解析失败：" + err.Error())
 		} else {
 			cells["finger"] = covCell(len(hits), "命中 "+itoa(len(hits))+" 条指纹（fingerprint.json）")
 		}
-	} else {
-		cells["finger"] = covMissing("未跑 —— 无 fingerprint.json 产物")
 	}
 
 	// 敏感路径：paths.json 的 alive 数组长度（探测总数进提示）。
-	if raw, ok := coverageReadFile(filepath.Join(dir, "paths.json")); ok {
+	paths := coverageReadFile(filepath.Join(dir, "paths.json"))
+	switch paths.State {
+	case coverageReadMissing:
+		cells["paths"] = covMissing("未跑 —— 无 paths.json 产物")
+	case coverageReadBroken:
+		cells["paths"] = covBroken(paths.Detail)
+	default:
 		var doc struct {
 			Alive []json.RawMessage `json:"alive"`
 		}
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			cells["paths"] = covBroken("paths.json 存在但解析失败")
+		if err := json.Unmarshal(paths.Data, &doc); err != nil {
+			cells["paths"] = covBroken("paths.json 存在但解析失败：" + err.Error())
 		} else {
 			cells["paths"] = covCell(len(doc.Alive), "存活敏感路径 "+itoa(len(doc.Alive))+" 条（paths.json）")
 		}
-	} else {
-		cells["paths"] = covMissing("未跑 —— 无 paths.json 产物")
 	}
 
 	// API：api_unauth.json 的 hits 数组长度。
-	if raw, ok := coverageReadFile(filepath.Join(dir, "api_unauth.json")); ok {
+	api := coverageReadFile(filepath.Join(dir, "api_unauth.json"))
+	switch api.State {
+	case coverageReadMissing:
+		cells["api"] = covMissing("未跑 —— 无 api_unauth.json 产物")
+	case coverageReadBroken:
+		cells["api"] = covBroken(api.Detail)
+	default:
 		var doc struct {
 			Hits []json.RawMessage `json:"hits"`
 		}
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			cells["api"] = covBroken("api_unauth.json 存在但解析失败")
+		if err := json.Unmarshal(api.Data, &doc); err != nil {
+			cells["api"] = covBroken("api_unauth.json 存在但解析失败：" + err.Error())
 		} else {
 			cells["api"] = covCell(len(doc.Hits), "未授权命中 "+itoa(len(doc.Hits))+" 条（api_unauth.json）")
 		}
-	} else {
-		cells["api"] = covMissing("未跑 —— 无 api_unauth.json 产物")
 	}
 
 	// JS 线索：jsintel.json 的 endpoints + sensitive 计数。
-	if raw, ok := coverageReadFile(filepath.Join(dir, "jsintel.json")); ok {
+	jsintel := coverageReadFile(filepath.Join(dir, "jsintel.json"))
+	switch jsintel.State {
+	case coverageReadMissing:
+		cells["jsintel"] = covMissing("未跑 —— 无 jsintel.json 产物（serve 流水线不含此步，需 CLI jsintel/all）")
+	case coverageReadBroken:
+		cells["jsintel"] = covBroken(jsintel.Detail)
+	default:
 		var doc struct {
 			Endpoints []string          `json:"endpoints"`
 			Sensitive []json.RawMessage `json:"sensitive"`
 		}
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			cells["jsintel"] = covBroken("jsintel.json 存在但解析失败")
+		if err := json.Unmarshal(jsintel.Data, &doc); err != nil {
+			cells["jsintel"] = covBroken("jsintel.json 存在但解析失败：" + err.Error())
 		} else {
 			n := len(doc.Endpoints) + len(doc.Sensitive)
 			cells["jsintel"] = covCell(n,
 				"端点线索 "+itoa(len(doc.Endpoints))+" · 敏感信息 "+itoa(len(doc.Sensitive))+"（jsintel.json）")
 		}
-	} else {
-		cells["jsintel"] = covMissing("未跑 —— 无 jsintel.json 产物（serve 流水线不含此步，需 CLI jsintel/all）")
 	}
 
 	// 基线：8 项检查各自落盘，格子显示 k/8；风险数 = 各产物 risks 中 warn/fail 条数。
-	k, risks := 0, 0
+	// 产物存在但读取/解析失败仍计入 k（确实有过运行痕迹），但整体标 broken，
+	// 防止坏 JSON 被当成「已读且无风险」。
+	k, risks, broken := 0, 0, 0
 	var ran []string
+	var brokenDetails []string
 	for _, b := range baselineArtifacts {
-		raw, ok := coverageReadFile(filepath.Join(dir, b+".json"))
-		if !ok {
+		file := coverageReadFile(filepath.Join(dir, b+".json"))
+		if file.State == coverageReadMissing {
 			continue
 		}
 		k++
 		ran = append(ran, b)
+		if file.State == coverageReadBroken {
+			broken++
+			brokenDetails = append(brokenDetails, b+"（"+file.Detail+"）")
+			continue
+		}
 		var doc struct {
 			Risks []struct {
 				Level string `json:"level"`
 			} `json:"risks"`
+			Error string `json:"error"`
 		}
-		if err := json.Unmarshal(raw, &doc); err == nil {
-			for _, r := range doc.Risks {
-				if r.Level == "warn" || r.Level == "fail" {
-					risks++
-				}
+		if err := json.Unmarshal(file.Data, &doc); err != nil {
+			broken++
+			brokenDetails = append(brokenDetails, b+"（解析失败："+err.Error()+"）")
+			continue
+		}
+		if doc.Error != "" {
+			broken++
+			brokenDetails = append(brokenDetails, b+"（检查失败："+doc.Error+"）")
+			continue
+		}
+		for _, r := range doc.Risks {
+			if r.Level == "warn" || r.Level == "fail" {
+				risks++
 			}
 		}
 	}
@@ -355,6 +407,10 @@ func coverageCells(dir string) map[string]CoverageCell {
 	} else {
 		c := covCell(risks, "已跑 "+itoa(k)+"/8 项（"+strings.Join(ran, "、")+"）· 风险 "+itoa(risks)+" 处")
 		c.Text = itoa(k) + "/8"
+		if broken > 0 {
+			c.State = "broken"
+			c.Detail += "；损坏产物：" + strings.Join(brokenDetails, "、")
+		}
 		if k < 8 {
 			c.Partial = true
 			c.Detail += "（其余 " + itoa(8-k) + " 项未跑）"
@@ -377,27 +433,47 @@ func covMissing(detail string) CoverageCell {
 	return CoverageCell{State: "missing", N: 0, Text: "未跑", Detail: detail}
 }
 
-// covBroken 产物存在但解析失败：仍算已跑（文件在），计数不可信记 0。
+// covBroken 产物存在但读取/解析失败：仍算已跑（文件在），但不能冒充有效 0 项。
 func covBroken(detail string) CoverageCell {
-	return CoverageCell{State: "empty", N: 0, Text: "0", Detail: "已跑 · " + detail + "，计数不可信"}
+	return CoverageCell{State: "broken", N: 0, Text: "损坏", Detail: "已跑 · " + detail + "，计数不可信"}
 }
 
 func itoa(n int) string {
 	return strconv.Itoa(n)
 }
 
-// coverageReadFile 带上限读文件；不存在/读失败返回 ok=false。
-func coverageReadFile(path string) ([]byte, bool) {
+const (
+	coverageReadMissing = "missing"
+	coverageReadOK      = "ok"
+	coverageReadBroken  = "broken"
+)
+
+// coverageFile 是覆盖解释层的文件读取结果。missing 只表示文件不存在；
+// broken 表示文件在磁盘上但读取失败或超过上限，不能降级成未跑。
+type coverageFile struct {
+	Data   []byte
+	State  string
+	Detail string
+}
+
+// coverageReadFile 带上限读文件；把不存在、读取失败和超限分别保留下来。
+func coverageReadFile(path string) coverageFile {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, false
+		if os.IsNotExist(err) {
+			return coverageFile{State: coverageReadMissing}
+		}
+		return coverageFile{State: coverageReadBroken, Detail: filepath.Base(path) + " 读取失败：" + err.Error()}
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, coverageReadCap+1))
-	if err != nil || len(b) > coverageReadCap {
-		return nil, false
+	if err != nil {
+		return coverageFile{State: coverageReadBroken, Detail: filepath.Base(path) + " 读取失败：" + err.Error()}
 	}
-	return b, true
+	if len(b) > coverageReadCap {
+		return coverageFile{State: coverageReadBroken, Detail: filepath.Base(path) + " 文件过大（超过 " + itoa(coverageReadCap) + " 字节）"}
+	}
+	return coverageFile{Data: b, State: coverageReadOK}
 }
 
 // handleCoverage GET /api/coverage —— 只读，无参数，无副作用。

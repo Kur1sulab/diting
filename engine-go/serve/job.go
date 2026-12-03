@@ -52,17 +52,22 @@ type LogLine struct {
 
 // Job 是一次测绘任务。
 type Job struct {
-	ID      string     `json:"id"`
-	Target  string     `json:"target"`
-	Kind    string     `json:"kind"` // domain | ip
-	Out     string     `json:"out"`
-	Status  string     `json:"status"`
-	Err     string     `json:"err,omitempty"`
-	Created time.Time  `json:"created"`
-	Ended   *time.Time `json:"ended,omitempty"`
-	Steps   []*Step    `json:"steps"`
-	Result  *Result    `json:"result,omitempty"`
-	AI      *AIReport  `json:"ai,omitempty"`
+	ID         string     `json:"id"`
+	Target     string     `json:"target"`
+	Kind       string     `json:"kind"`           // domain | ip
+	Mode       string     `json:"mode,omitempty"` // legacy | answer
+	Out        string     `json:"out"`
+	Status     string     `json:"status"`
+	Err        string     `json:"err,omitempty"`
+	Created    time.Time  `json:"created"`
+	Ended      *time.Time `json:"ended,omitempty"`
+	Steps      []*Step    `json:"steps"`
+	Result     *Result    `json:"result,omitempty"`
+	AI         *AIReport  `json:"ai,omitempty"`
+	ledger     *Ledger
+	ledgerFile string
+	ledgerMu   *sync.Mutex
+	finalized  bool
 
 	mu     sync.Mutex
 	logs   []LogLine
@@ -85,6 +90,7 @@ type JobView struct {
 	ID       string     `json:"id"`
 	Target   string     `json:"target"`
 	Kind     string     `json:"kind"`
+	Mode     string     `json:"mode,omitempty"`
 	Out      string     `json:"out"`
 	Status   string     `json:"status"`
 	Err      string     `json:"err,omitempty"`
@@ -95,6 +101,8 @@ type JobView struct {
 	Logs     []LogLine  `json:"logs"`
 	Result   *Result    `json:"result,omitempty"`
 	AI       *AIReport  `json:"ai,omitempty"`
+	Ledger   *Ledger    `json:"ledger,omitempty"`
+	Answer   *Answer    `json:"answer,omitempty"`
 	Counters Counters   `json:"counters"`
 }
 
@@ -110,13 +118,25 @@ type Counters struct {
 // View 生成快照。
 func (j *Job) View() *JobView {
 	j.mu.Lock()
-	defer j.mu.Unlock()
 	v := &JobView{
-		ID: j.ID, Target: j.Target, Kind: j.Kind, Out: j.Out, Status: j.Status,
-		Err: j.Err, Created: j.Created, Ended: j.Ended, Steps: j.Steps,
-		Result: j.Result, AI: j.AI,
-		Logs: append([]LogLine(nil), j.logs...),
+		ID: j.ID, Target: j.Target, Kind: j.Kind, Mode: j.Mode, Out: j.Out, Status: j.Status,
+		Err: j.Err, Created: j.Created, Logs: append([]LogLine(nil), j.logs...),
 	}
+	if j.Ended != nil {
+		ended := *j.Ended
+		v.Ended = &ended
+	}
+	v.Steps = make([]*Step, 0, len(j.Steps))
+	for _, step := range j.Steps {
+		if step == nil {
+			continue
+		}
+		copyStep := *step
+		v.Steps = append(v.Steps, &copyStep)
+	}
+	v.Result = j.Result
+	v.AI = j.AI
+	ledger := j.ledger
 	if j.Ended != nil {
 		v.Elapsed = j.Ended.Sub(j.Created).Milliseconds()
 	} else {
@@ -124,6 +144,11 @@ func (j *Job) View() *JobView {
 	}
 	if j.Result != nil {
 		v.Counters = j.Result.Counters()
+	}
+	j.mu.Unlock()
+	if ledger != nil {
+		v.Ledger = ledger.Snapshot()
+		v.Answer = ledger.LatestAnswer()
 	}
 	return v
 }

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ func TestCoverageAtEmptyRoot(t *testing.T) {
 	}
 }
 
-// 三态判定 + 基线 k/8 + 坏 JSON 不崩溃 + 测试夹具目录被跳过 + 汇总计数。
+// 覆盖判定 + 基线 k/8 + 坏 JSON 不崩溃 + 测试夹具目录被跳过 + 汇总计数。
 func TestCoverageAtThreeStates(t *testing.T) {
 	root := t.TempDir()
 
@@ -44,7 +45,7 @@ func TestCoverageAtThreeStates(t *testing.T) {
 	covWrite(t, d, "secheaders.json", `{"check":"secheaders","risks":[{"level":"warn","title":"HSTS 缺失"}]}`)
 	covWrite(t, d, "webfiles.json", `{"check":"webfiles","risks":[{"level":"ok","title":"无"}]}`)
 
-	// broken.test：ports.json 损坏 → 已跑但计数不可信（empty），其余未跑。
+	// broken.test：ports.json 损坏 → 已跑但状态为 broken，其余未跑。
 	b := filepath.Join(root, "broken.test")
 	covWrite(t, b, "ports.json", `{invalid json`)
 
@@ -88,22 +89,117 @@ func TestCoverageAtThreeStates(t *testing.T) {
 	if ex.Missing != 3 {
 		t.Errorf("example.com missing = %d, want 3", ex.Missing)
 	}
+	if ex.Broken != 0 {
+		t.Errorf("example.com broken = %d, want 0", ex.Broken)
+	}
 	if !ex.Cells["baseline"].Partial {
 		t.Errorf("baseline 2/8 should be flagged partial")
 	}
 
 	br := byName["broken.test"]
-	if br.Cells["ports"].State != "empty" {
-		t.Errorf("broken ports state = %q, want empty (ran but unparseable)", br.Cells["ports"].State)
+	if br.Cells["ports"].State != "broken" {
+		t.Errorf("broken ports state = %q, want broken (ran but unparseable)", br.Cells["ports"].State)
 	}
 	if br.Missing != 6 {
 		t.Errorf("broken.test missing = %d, want 6", br.Missing)
 	}
+	if br.Broken != 1 {
+		t.Errorf("broken.test broken = %d, want 1", br.Broken)
+	}
 
-	// 汇总：2 目标 × 7 列 = 14 格；missing 3+6=9，empty 1+1=2，hits 3。
+	if br.Cells["ports"].Text != "损坏" || !strings.Contains(br.Cells["ports"].Detail, "解析失败") {
+		t.Errorf("broken ports explanation = %+v, want explicit broken result", br.Cells["ports"])
+	}
+
+	// 汇总：2 目标 × 7 列 = 14 格；missing 3+6=9，empty 1，hits 3，broken 1。
 	s := v.Summary
-	if s.Targets != 2 || s.Cells != 14 || s.Missing != 9 || s.Empty != 2 || s.Hits != 3 {
-		t.Fatalf("summary = %+v, want {2 14 9 2 3}", s)
+	if s.Targets != 2 || s.Cells != 14 || s.Missing != 9 || s.Empty != 1 || s.Hits != 3 || s.Broken != 1 {
+		t.Fatalf("summary = %+v, want {targets:2 cells:14 missing:9 empty:1 hits:3 broken:1}", s)
+	}
+	if raw, err := json.Marshal(s); err != nil || !strings.Contains(string(raw), `"broken":1`) {
+		t.Fatalf("summary should expose broken count, got %s (err=%v)", raw, err)
+	}
+}
+
+// 读取错误（这里用目录伪装成 ports.json）不能退化成「未跑」。
+func TestCoverageReadErrorIsBroken(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "read-error.test")
+	if err := os.MkdirAll(filepath.Join(dir, "ports.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	v := coverageAt(root, nil)
+	cell := v.Targets[0].Cells["ports"]
+	if cell.State != "broken" || cell.Text != "损坏" {
+		t.Fatalf("read error cell = %+v, want broken/损坏", cell)
+	}
+	if !strings.Contains(cell.Detail, "读取失败") {
+		t.Fatalf("read error detail = %q, want read failure explanation", cell.Detail)
+	}
+}
+
+// 超过读取上限的真实产物也不能退化成「未跑」。使用稀疏本地文件，不写入真实数据。
+func TestCoverageOversizedArtifactIsBroken(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "oversized.test")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(dir, "ports.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(coverageReadCap + 1); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	v := coverageAt(root, nil)
+	cell := v.Targets[0].Cells["ports"]
+	if cell.State != "broken" || cell.Text != "损坏" {
+		t.Fatalf("oversized cell = %+v, want broken/损坏", cell)
+	}
+	if !strings.Contains(cell.Detail, "过大") {
+		t.Fatalf("oversized detail = %q, want size explanation", cell.Detail)
+	}
+}
+
+// 基线坏 JSON 不能被当成已读且无风险；有效空产物仍保持 empty。
+func TestCoverageBaselineBrokenAndEmpty(t *testing.T) {
+	root := t.TempDir()
+	broken := filepath.Join(root, "baseline-broken.test")
+	covWrite(t, broken, "secheaders.json", `{invalid json`)
+	errorEnvelope := filepath.Join(root, "baseline-error.test")
+	covWrite(t, errorEnvelope, "secheaders.json", `{"risks":[],"error":"timeout"}`)
+	empty := filepath.Join(root, "baseline-empty.test")
+	covWrite(t, empty, "secheaders.json", `{"risks":[]}`)
+
+	v := coverageAt(root, nil)
+	rows := map[string]CoverageTarget{}
+	for _, row := range v.Targets {
+		rows[row.Target] = row
+	}
+	if got := rows["baseline-broken.test"].Cells["baseline"]; got.State != "broken" || got.Text != "1/8" {
+		t.Fatalf("broken baseline = %+v, want broken 1/8", got)
+	}
+	if !strings.Contains(rows["baseline-broken.test"].Cells["baseline"].Detail, "损坏") {
+		t.Fatalf("broken baseline detail = %q, want damage explanation", rows["baseline-broken.test"].Cells["baseline"].Detail)
+	}
+	if got := rows["baseline-error.test"].Cells["baseline"]; got.State != "broken" || got.Text != "1/8" {
+		t.Fatalf("error-envelope baseline = %+v, want broken 1/8", got)
+	}
+	if !strings.Contains(rows["baseline-error.test"].Cells["baseline"].Detail, "timeout") {
+		t.Fatalf("error-envelope detail = %q, want recorded failure", rows["baseline-error.test"].Cells["baseline"].Detail)
+	}
+	if got := rows["baseline-empty.test"].Cells["baseline"]; got.State != "empty" || got.Text != "1/8" {
+		t.Fatalf("empty baseline = %+v, want empty 1/8", got)
+	}
+	if s := v.Summary; s.Broken != 2 || s.Empty != 1 || s.Missing != 18 || s.Cells != 21 {
+		t.Fatalf("baseline summary = %+v, want cells=21 missing=18 empty=1 broken=2", s)
 	}
 }
 

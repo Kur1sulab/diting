@@ -5,6 +5,32 @@
 
 > 本文件自 v4.0.4 起维护；更早的版本沿革见 `git log` 与 GitHub Releases。
 
+## v4.0.6 — 2026-12-03
+
+### 修复 · 桌面壳测试跨平台（两条安全回归在非 Windows 平台形同虚设）
+
+`Server` 层的 CSRF/Origin 校验与证据包超限两组回归用例，把 Windows 的
+`cmd /c ...` 当假进程写死在 `newTestHandler` 里。macOS / Linux 上 `exec` 直接
+ENOENT（`exec: "cmd": executable file not found in $PATH`），同源请求拿到 500，
+用例红 —— 等于这两条安全断言只在 Windows 才真正跑过。
+
+- 新增 `internal/testutil`：拿**测试二进制自身**当假进程（`-test.run=^$` 立即成功退出；
+  helper 用例按环境变量睡住，供 Stop / kill 树用例使用），零外部依赖、三平台一致。
+- `Runner.Start` 尊重 seam 预设的 `c.Env`：原来无条件 `append(os.Environ(), …)` 会把
+  注入的「睡住 / 退出」标记整个丢掉，只在末尾追加 `PYTHONUTF8` / `PYTHONIOENCODING`。
+- `TestStartStopStubProcess` 的 Stop 循环接受 `ErrNotRunning`（与
+  `TestStopAfterProcessExitIsIdempotent` 一致的幂等语义）；旧写法靠 Windows 上的
+  时序侥幸通过，换平台即翻车。
+- `desktop.go` / `main.go` 补 `//go:build windows`（user32/kernel32 + WebView2 本就
+  Windows-only），并加非 Windows 占位入口：`go build ./...` 不再报
+  「build constraints exclude all Go files」，而是给出跨平台替代命令。
+
+## v4.0.5 — 2026-12-03
+
+### 新增 · 暴露面答复卡与可复核证据账本
+
+任务终态现在会把目标、时间戳、产物路径和产物 SHA-256 写入持久账本，并支持读回校验；控制台首屏只从账本回答三层暴露面（已确认、当前可达、被动待确认），逐条记录可回溯到目击证据，重新生成仅追加只读回答。
+
 ## v4.0.4 — 2026-11-23
 
 ### 新增 · WAF / bot 指纹作为资产属性（总纲 3 P1）
