@@ -1,0 +1,219 @@
+/* HALLMARK: five-product evidence workspaces · black + white semantic tokens */
+
+:root {
+  color-scheme: dark;
+
+  /* surfaces */
+  --bg: #0b0c0e;
+  --bg-subtle: #101216;
+  --panel: #15171a;
+  --panel-elevated: #1c1f23;
+  --panel-glass: rgba(21, 23, 26, 0.78);
+  --panel-inset: rgba(255, 255, 255, 0.035);
+  --line: #30343a;
+  --line-strong: #5b626b;
+  --line-faint: #24282d;
+
+  /* content */
+  --text: #f4f5f6;
+  --text-strong: #ffffff;
+  --muted: #b2b8c0;
+  --faint: #8b929b;
+  --inverse-text: #0b0c0e;
+
+  /* action and semantic colors: use on small surfaces only */
+  --accent: #5aa9ff;
+  --accent-fill: #0b6bd6;
+  --accent-soft: rgba(90, 169, 255, 0.14);
+  --ok: #78d6a3;
+  --ok-soft: rgba(120, 214, 163, 0.12);
+  --warn: #f3bd65;
+  --warn-soft: rgba(243, 189, 101, 0.12);
+  --bad: #ff8d87;
+  --bad-soft: rgba(255, 141, 135, 0.12);
+  --info: #8fc7ff;
+  --info-soft: rgba(143, 199, 255, 0.12);
+  --unknown: #c3c8ce;
+  --unknown-soft: rgba(195, 200, 206, 0.09);
+
+  /* typography */
+  --font-sans: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-display: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+  --font-mono: "SFMono-Regular", "Cascadia Code", "Roboto Mono", Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --text-display: clamp(2rem, 3vw, 3rem);
+  --leading-tight: 1.2;
+  --leading-body: 1.58;
+  --leading-ui: 1.3;
+
+  /* eight-point rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* geometry */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --control-min: 44px;
+  --content-max: 1440px;
+  --sidebar-width: 248px;
+  --detail-width: 360px;
+  --hairline: 1px;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-fast: 120ms;
+  --duration-base: 220ms;
+  --duration-slow: 360ms;
+
+  /* state geometry: semantic meaning must survive grayscale */
+  --state-confirmed-style: solid;
+  --state-reachable-style: dashed;
+  --state-passive-style: dotted;
+  --state-unknown-style: thin;
+  --state-broken-style: broken;
+
+  /* layering */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-popover: 20;
+  --z-drawer: 30;
+  --z-modal: 40;
+  --z-toast: 50;
+}
+
+/* Shared layout primitives. Product surfaces may compose these, not copy a dashboard. */
+.evidence-shell {
+  min-width: 0;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-sans);
+  line-height: var(--leading-body);
+}
+
+.evidence-panel {
+  min-width: 0;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel-glass);
+  box-shadow: inset 0 1px 0 var(--panel-inset);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.evidence-button {
+  min-block-size: var(--control-min);
+  border: var(--hairline) solid var(--line-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.evidence-button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.evidence-button:focus-visible,
+.evidence-link:focus-visible,
+.evidence-control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.evidence-button[data-variant="primary"] {
+  border-color: var(--accent-fill);
+  color: #ffffff;
+  background: var(--accent-fill);
+}
+
+.evidence-button[data-variant="danger"] {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.evidence-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 28px;
+  padding-inline: var(--space-3);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
+}
+
+.evidence-status::before {
+  content: "";
+  inline-size: 7px;
+  block-size: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.evidence-status[data-state="confirmed"] { color: var(--ok); border-style: solid; }
+.evidence-status[data-state="reachable"] { color: var(--info); border-style: dashed; }
+.evidence-status[data-state="passive"],
+.evidence-status[data-state="unknown"] { color: var(--unknown); border-style: dotted; }
+.evidence-status[data-state="warning"] { color: var(--warn); border-style: dashed; }
+.evidence-status[data-state="broken"] { color: var(--bad); border-style: solid; }
+.evidence-status[data-state="broken"]::before { border-radius: 0; transform: rotate(45deg); }
+
+.evidence-mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.evidence-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+@media (max-width: 980px) {
+  :root {
+    --sidebar-width: 208px;
+    --detail-width: 320px;
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --space-4: 12px;
+    --space-6: 16px;
+    --space-8: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

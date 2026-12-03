@@ -163,7 +163,9 @@ func TestHandlers(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/jobs", strings.NewReader(`{"target":""}`)))
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8788/api/jobs", strings.NewReader(`{"target":""}`))
+	req.Header.Set("Content-Type", "application/json")
+	mux.ServeHTTP(rec, req)
 	if rec.Code != 400 {
 		t.Errorf("空目标应 400，实际 %d", rec.Code)
 	}
@@ -188,7 +190,12 @@ func TestHandlers(t *testing.T) {
 			t.Errorf("首页缺少暴露面答复卡关键词 %q", keyword)
 		}
 	}
-	for _, removed := range []string{"覆盖矩阵", "AI 研判", "主题切换"} {
+	for _, keyword := range []string{"覆盖与缺口", "coverage-filter", "coverage-state-filter", "coverage-clear-filter", "/coverage-view.js"} {
+		if !strings.Contains(html, keyword) {
+			t.Errorf("首页缺少只读覆盖筛选入口 %q", keyword)
+		}
+	}
+	for _, removed := range []string{"AI 研判"} {
 		if strings.Contains(html, removed) {
 			t.Errorf("首页仍暴露已移除的控制台入口 %q", removed)
 		}

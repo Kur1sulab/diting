@@ -1,111 +1,220 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="谛听：以可追溯证据形成外部暴露面答复">
 <title>谛听 · 外部暴露面答复</title>
+<script>
+  // 单一高对比主题（设计裁剪第 6 条）：答复卡要能打印、能投屏，只维护一套色板。
+  document.documentElement.dataset.theme = 'dark';
+</script>
+<link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/style.css">
 </head>
-<body>
-<main class="page">
-  <header class="masthead">
-    <div>
-      <p class="eyebrow">DITING · 只读观察</p>
-      <h1>外部暴露面答复</h1>
-      <p class="lede">把当前接口返回的事实整理成一张可追溯的答复卡。</p>
+<body class="evidence-shell">
+<a class="skip-link" href="#main-content">跳到主要内容</a>
+<main class="page" id="main-content">
+  <header class="app-frame" aria-labelledby="product-title">
+    <div class="brand-lockup">
+      <span class="brand-mark" aria-hidden="true">DT</span>
+      <div>
+        <p class="eyebrow">DITING · 本地证据工作台</p>
+        <h1 id="product-title">外部暴露面答复</h1>
+        <p class="lede">先看已有目击记录，再回答“对外到底暴露了什么”。回答只读，重新观察不会在此入口发起。</p>
+      </div>
     </div>
-    <div class="runtime" aria-live="polite">
-      <span class="status-dot" id="aidot" aria-hidden="true"></span>
-      <span id="topmeta">等待数据</span>
-      <span class="version" id="ver" hidden></span>
+    <div class="app-actions">
+      <div class="runtime" aria-live="polite" aria-atomic="true">
+        <span class="status-dot" id="aidot" data-state="booting" aria-hidden="true"></span>
+        <span id="topmeta">正在读取进程内记录…</span>
+        <span class="version" id="ver" hidden></span>
+      </div>
     </div>
   </header>
 
-  <section class="intake" aria-labelledby="intake-title">
+  <div class="live-region" id="live-region" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div class="view-state" id="view-state" data-state="booting" aria-live="polite">
+    <span class="state-marker" aria-hidden="true"></span>
+    <span id="view-state-text">正在读取进程内记录…</span>
+  </div>
+
+  <section class="intake evidence-panel" aria-labelledby="intake-title">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">输入一个锚点</p>
-        <h2 id="intake-title">开始一次只读观察</h2>
+        <p class="eyebrow">01 / Ledger · 账本入口</p>
+        <h2 id="intake-title">选择已有观察记录</h2>
       </div>
-      <span class="scope-note">结果只来自现有接口与任务快照</span>
+      <span class="scope-note">浏览器端只读 /api/jobs；记录驻留于当前进程，重启后不保证保留</span>
     </div>
-    <form id="scanform" class="scanbar" autocomplete="off">
-      <label class="sr-only" for="target">目标域名或 IP</label>
-      <input id="target" placeholder="example.com / 10.0.0.1" spellcheck="false">
-      <button id="gobtn" class="button button-primary" type="submit">开始观察</button>
-      <button id="stopbtn" class="button button-stop" type="button" hidden>停止</button>
-    </form>
+    <div class="record-picker">
+      <label for="record-select">进程内观察记录</label>
+      <select id="record-select" class="evidence-control">
+        <option value="">正在读取…</option>
+      </select>
+      <span class="field-help">这里不会新建、停止、复验或自动探测任务；桌面端持久化证据不属于本入口。</span>
+    </div>
+    <div class="evidence-legend" aria-label="证据口径">
+      <span class="legend-item" data-layer="measured"><i aria-hidden="true"></i>接口实测记录</span>
+      <span class="legend-item" data-layer="inferred"><i aria-hidden="true"></i>推断：本入口不生成</span>
+      <span class="legend-item" data-layer="missing"><i aria-hidden="true"></i>缺证：未复核</span>
+    </div>
   </section>
 
-  <section class="answer-card" aria-labelledby="answer-title">
+  <section class="answer-card evidence-panel" id="answer-card" aria-labelledby="answer-title">
     <div class="section-heading answer-heading">
       <div>
-        <p class="eyebrow">第一版答复</p>
+        <p class="eyebrow">02 / Answer · 只读回答</p>
         <h2 id="answer-title">现在能确认什么</h2>
       </div>
-      <span class="status-chip" id="jobstate">未开始</span>
+      <span class="evidence-status" id="jobstate" data-state="unknown">未开始</span>
     </div>
-    <p class="answer-sentence" id="answer-sentence">等待一次观察结果；没有结果时不把线索当成资产。</p>
-    <div class="metrics" id="stats">
-      <article class="metric metric-confirmed">
+    <div class="answer-context" id="answer-context">
+      <span class="context-key">当前账本</span>
+      <strong id="answer-target">未选择目标</strong>
+      <span class="context-separator" aria-hidden="true">/</span>
+      <span id="answer-kind">等待真实任务快照</span>
+    </div>
+    <p class="answer-sentence" id="answer-sentence">等待一次已有观察结果；没有结果时不把线索当成资产。</p>
+    <div class="metrics" id="stats" aria-label="三层暴露面统计">
+      <button class="answer-metric exposure-layer" type="button" data-layer="confirmed" aria-label="查看已确认外部资产证据">
         <span class="metric-label">已确认外部资产</span>
-        <strong class="metric-value" id="c-confirmed">0</strong>
-        <span class="metric-note">有直接实测依据的条目</span>
-      </article>
-      <article class="metric metric-reachable">
+        <strong class="metric-value" id="c-confirmed">—</strong>
+        <span class="metric-note">接口未提供分层计数</span>
+      </button>
+      <button class="answer-metric exposure-layer" type="button" data-layer="reachable" aria-label="查看当前可达证据">
         <span class="metric-label">当前可达</span>
-        <strong class="metric-value" id="c-reachable">0</strong>
-        <span class="metric-note">本次观察收到可达响应</span>
-      </article>
-      <article class="metric metric-pending">
+        <strong class="metric-value" id="c-reachable">—</strong>
+        <span class="metric-note">接口未提供分层计数</span>
+      </button>
+      <button class="answer-metric exposure-layer" type="button" data-layer="passive" aria-label="查看仅被动线索证据">
         <span class="metric-label">仅被动线索·待确认</span>
-        <strong class="metric-value" id="c-passive">0</strong>
-        <span class="metric-note">不并入已确认数字</span>
-      </article>
+        <strong class="metric-value" id="c-passive">—</strong>
+        <span class="metric-note">/api/jobs 结果没有被动线索字段</span>
+      </button>
     </div>
     <div class="answer-foot">
-      <span id="answer-scope">口径：当前任务已返回的实测条目</span>
-      <span id="answer-time">时间：待确认</span>
+      <span id="answer-scope">口径：尚无任务快照</span>
+      <span id="answer-time">观察时间：待确认</span>
+      <button class="evidence-button" id="regenerate-answer" type="button" hidden>重新生成</button>
     </div>
   </section>
 
-  <section class="ledger" aria-labelledby="ledger-title">
+  <section class="ledger evidence-panel" aria-labelledby="ledger-title">
     <div class="section-heading ledger-heading">
       <div>
-        <p class="eyebrow">事实账本</p>
-        <h2 id="ledger-title">资产与目击</h2>
+        <p class="eyebrow">03 / Asset · Sighting · 目击</p>
+        <h2 id="ledger-title">账本中的资产与目击</h2>
       </div>
-      <span class="ledger-hint">点开一行查看来源、时间和原始响应摘要</span>
+      <span class="ledger-hint">每条记录先显示来源与时间，再打开接口原始行</span>
     </div>
-    <div class="ledger-tools">
-      <div class="tabs" id="tabs" role="tablist" aria-label="事实类型">
-        <button class="tab active" type="button" data-tab="all">全部</button>
-        <button class="tab" type="button" data-tab="host">主机</button>
-        <button class="tab" type="button" data-tab="port">端口</button>
-        <button class="tab" type="button" data-tab="path">路径</button>
-        <button class="tab" type="button" data-tab="api">API</button>
+    <div class="ledger-tools" role="search" aria-label="筛选证据">
+      <div class="tabs" id="tabs" role="tablist" aria-label="资产类型">
+        <button class="tab active" type="button" role="tab" aria-selected="true" data-tab="all">全部</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="host">主机</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="port">端口</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="path">路径</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="api">API</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="finger">指纹</button>
       </div>
-      <label class="filter-label" for="filter">筛选</label>
-      <input id="filter" class="filter" placeholder="名称、来源或状态" spellcheck="false">
+      <label class="filter-label" for="filter">搜索当前证据</label>
+      <input id="filter" class="filter evidence-control" placeholder="名称、来源或原始记录" spellcheck="false">
+      <label class="filter-label" for="state-filter">状态</label>
+      <select id="state-filter" class="state-filter evidence-control">
+        <option value="all">全部状态</option>
+        <option value="confirmed">已确认</option>
+        <option value="reachable">当前可达</option>
+        <option value="passive">被动线索</option>
+        <option value="unknown">证据不足</option>
+        <option value="warning">待复核</option>
+        <option value="broken">已破坏/不成立</option>
+      </select>
+      <button class="evidence-button clear-filter" id="clear-filter" type="button">清除筛选</button>
+      <span class="filter-count" id="filter-count" aria-live="polite">当前 0 条</span>
     </div>
-    <div class="asset-list" id="tablewrap">
-      <div class="empty-state">
+    <div class="asset-list evidence-scroll" id="tablewrap">
+      <div class="empty-state" data-empty="true">
         <strong>还没有目击记录</strong>
-        <span>开始观察后，每条资产都能展开查看依据；没有证据的条目标记为待确认。</span>
+        <span>选择已有观察后，每条记录都会落到来源与时间；没有分层字段的内容保持“未复核”。</span>
       </div>
     </div>
   </section>
 
-  <footer class="receipt">
+  <section class="coverage-section evidence-panel" aria-labelledby="coverage-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">04 / Coverage · 覆盖缺口</p>
+        <h2 id="coverage-title">覆盖与缺口</h2>
+      </div>
+      <span class="ledger-hint" id="coverage-note">只读读取已有 out/ 产物，不触发观察</span>
+    </div>
+    <div class="coverage-summary" id="coverage-summary">
+      <span>正在读取覆盖与缺口…</span>
+    </div>
+    <div class="coverage-tools" aria-label="覆盖矩阵筛选">
+      <label class="coverage-filter-label" for="coverage-filter">筛选覆盖目标</label>
+      <input id="coverage-filter" class="coverage-filter-input evidence-control" placeholder="目标、类型或检查结果" spellcheck="false">
+      <label class="coverage-filter-label" for="coverage-state-filter">覆盖状态</label>
+      <select id="coverage-state-filter" class="coverage-state-filter evidence-control">
+        <option value="all">全部状态</option>
+        <option value="missing">未跑</option>
+        <option value="broken">损坏</option>
+        <option value="hits">命中</option>
+        <option value="empty">已跑无命中</option>
+      </select>
+      <button class="evidence-button coverage-clear-filter" id="coverage-clear-filter" type="button">清除覆盖筛选</button>
+      <span class="coverage-filter-count" id="coverage-filter-count" aria-live="polite">显示 0 / 0 个目标</span>
+    </div>
+    <div class="coverage-wrap evidence-scroll" id="coverage-wrap">
+      <div class="empty-state"><strong>正在读取覆盖与缺口…</strong><span>缺失产物会显示为“未跑”，损坏产物不会折算成 0。</span></div>
+    </div>
+  </section>
+
+  <section class="drift-section evidence-panel" aria-labelledby="drift-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">05 / Drift · 差异</p>
+        <h2 id="drift-title">跨运行变化</h2>
+      </div>
+      <span class="evidence-status" data-state="unknown">未复核</span>
+    </div>
+    <div class="drift-copy" id="drift-copy">浏览器端只收到进程内任务快照，没有稳定的跨运行历史或差异接口；本页不把当前账本与历史目录推断为新增、消失或状态变化。</div>
+  </section>
+
+  <footer class="receipt evidence-panel" aria-labelledby="receipt-title">
     <div>
-      <span class="eyebrow">本地记录</span>
-      <p id="receipt-text">本页只展示接口返回的结果。待确认不等于不存在。</p>
+      <span class="eyebrow" id="receipt-title">06 / Receipt · 交付回执</span>
+      <p id="receipt-text">本页只展示 /api/jobs 与 /api/coverage 返回的结果。待确认不等于不存在。</p>
+      <dl class="receipt-meta">
+        <div><dt>接口记录</dt><dd id="receipt-materials">—</dd></div>
+        <div><dt>覆盖缺口</dt><dd id="receipt-missing">—</dd></div>
+        <div><dt>状态未复核</dt><dd id="receipt-unverified">—</dd></div>
+        <div><dt>验证元数据</dt><dd id="receipt-metadata">本地接口 · 待确认</dd></div>
+      </dl>
       <p class="receipt-path" id="outdir">—</p>
     </div>
-    <button class="button button-secondary" id="reportbtn" type="button" hidden>打开本地报告</button>
+    <div class="receipt-actions">
+      <span class="next-step" id="receipt-next">下一步：选择已有观察记录，或在产生记录的入口完成观察后回到这里。</span>
+      <button class="evidence-button" data-variant="primary" id="reportbtn" type="button" hidden>打开本地报告</button>
+    </div>
   </footer>
 </main>
+
+<aside class="detail-panel" id="detail-panel" aria-labelledby="detail-title" aria-hidden="true" hidden>
+  <div class="detail-scrim" id="detail-scrim"></div>
+  <section class="detail-drawer evidence-panel" role="dialog" aria-modal="true">
+    <div class="detail-head">
+      <div>
+        <p class="eyebrow">EvidenceLine · 原始记录优先</p>
+        <h2 id="detail-title">证据详情</h2>
+      </div>
+      <button class="evidence-button detail-close" id="detail-close" type="button" aria-label="关闭证据详情">关闭</button>
+    </div>
+    <div class="detail-body evidence-scroll" id="detail-body"></div>
+  </section>
+</aside>
+<script src="/coverage-view.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -87,6 +87,11 @@ func (srv *Server) start(target string) (*Job, error) {
 	if abs, aerr := filepath.Abs(out); aerr == nil {
 		out = abs
 	}
+	ledgerFile := ledgerPath(out)
+	ledger, err := loadLedger(ledgerFile, ledgerRoot(t))
+	if err != nil {
+		return nil, fmt.Errorf("账本初始化失败: %w", err)
+	}
 
 	now := time.Now()
 	j := &Job{
@@ -96,7 +101,8 @@ func (srv *Server) start(target string) (*Job, error) {
 		Out:     out,
 		Status:  JobQueued,
 		Created: now,
-		subs:    map[chan Event]struct{}{},
+		ledger:  ledger, ledgerFile: ledgerFile,
+		subs: map[chan Event]struct{}{},
 	}
 	if kind == "domain" {
 		j.Steps = []*Step{
@@ -316,30 +322,12 @@ func (srv *Server) run(ctx context.Context, j *Job) {
 
 // finish 正常收尾。
 func (j *Job) finish(res *Result, started time.Time) {
-	res.Elapsed = time.Since(started).Milliseconds()
-	now := time.Now()
-	j.mu.Lock()
-	j.Status = JobDone
-	j.Ended = &now
-	j.Result = res
-	j.mu.Unlock()
-	c := res.Counters()
-	j.logf("ok", "测绘完成：%d 子域 / %d 端口 / %d 路径 / %d API 命中，用时 %.1fs",
-		c.Subs, c.Ports, c.Paths, c.APIs, float64(res.Elapsed)/1000)
-	j.emit(Event{Type: "job", Job: j.View()})
+	j.terminalize(JobDone, res, started)
 }
 
 // stopWith 取消收尾（保留已跑出的部分结果）。
 func (j *Job) stopWith(ctx context.Context, res *Result, started time.Time) {
-	res.Elapsed = time.Since(started).Milliseconds()
-	now := time.Now()
-	j.mu.Lock()
-	j.Status = JobStopped
-	j.Ended = &now
-	j.Result = res
-	j.mu.Unlock()
-	j.logf("warn", "任务已停止（保留已得到的 %d 条结果）", res.Counters().Ports+res.Counters().Paths+res.Counters().APIs)
-	j.emit(Event{Type: "job", Job: j.View()})
+	j.terminalize(JobStopped, res, started)
 }
 
 func kindName(k string) string {
