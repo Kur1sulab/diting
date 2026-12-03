@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 // Windows 桌面壳配套（本文件 Windows-only：user32/kernel32 syscall，

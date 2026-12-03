@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"diting-desktop/internal/store"
+	"diting-desktop/internal/testutil"
 )
 
 func isWindows() bool { return runtime.GOOS == "windows" }
@@ -187,15 +189,12 @@ func writeEngineStub(t *testing.T, repoRoot string) {
 }
 
 func TestStartStopStubProcess(t *testing.T) {
-	if !isWindows() {
-		t.Skip("假进程用例基于 cmd，仅 Windows")
-	}
 	dir := t.TempDir()
 	writeEngineStub(t, dir)
 	r := NewRunner(dir, dir, "")
 	r.Command = func(name string, args ...string) *exec.Cmd {
 		// 睡 5 秒的假 python：ping 本机回环，零外网
-		return exec.Command("cmd", "/c", "ping", "-n", "6", "127.0.0.1", "-w", "1000", ">nul")
+		return testutil.Sleep() // 跨平台「长跑假进程」：睡住等父进程 kill
 	}
 	sink := newFakeSink()
 	r.SetSink(sink)
@@ -208,7 +207,11 @@ func TestStartStopStubProcess(t *testing.T) {
 	// 停止：进程树应很快消失
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		if err := r.Stop("t1"); err != nil {
+		// Stop 的幂等语义：killTree 之后 monitor 会摘掉 procs，再 Stop 就返回
+		// ErrNotRunning（调用方按「已停」处理，见 TestStopAfterProcessExitIsIdempotent）。
+		// 循环里多轮 Stop 属正常路径，不能被当成失败——旧写法在 Windows 上靠
+		// 「monitor 抢在下一轮前摘除」的时序侥幸通过，换平台就翻车。
+		if err := r.Stop("t1"); err != nil && !errors.Is(err, ErrNotRunning) {
 			t.Fatalf("Stop: %v", err)
 		}
 		if !r.IsRunning("t1") {
@@ -234,15 +237,12 @@ func TestStartStopStubProcess(t *testing.T) {
 }
 
 func TestStartMissingPipelineEndSynthesizesFail(t *testing.T) {
-	if !isWindows() {
-		t.Skip("假进程用例基于 cmd，仅 Windows")
-	}
 	dir := t.TempDir()
 	writeEngineStub(t, dir)
 	r := NewRunner(dir, dir, "")
 	r.Command = func(name string, args ...string) *exec.Cmd {
 		// 立即成功退出、不写任何进度 → 兜底补 pipeline_end fail
-		return exec.Command("cmd", "/c", "exit", "/b", "0")
+		return testutil.ExitZero() // 跨平台「立即退出」假进程
 	}
 	sink := newFakeSink()
 	r.SetSink(sink)
@@ -276,3 +276,8 @@ func TestStartFailsWithoutPython(t *testing.T) {
 		t.Fatal("失败启动不应留下运行态")
 	}
 }
+
+// TestSleepHelperProcess 是 testutil.Sleep() 假进程的入口：
+// 子进程带 DITING_TEST_SLEEP_HELPER=1 时睡住，供 Start/Stop/kill 用例使用。
+// 正常跑整套测试时环境变量不存在，本用例立即返回（PASS，零副作用）。
+func TestSleepHelperProcess(t *testing.T) { testutil.MaybeSleepHelper() }

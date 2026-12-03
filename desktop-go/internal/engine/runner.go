@@ -188,7 +188,13 @@ func (r *Runner) Start(id, cmd, target string, extra []string) error {
 	full := append([]string{python, script, "--progress-file", progressPath}, argv...)
 	c := r.Command(full[0], full[1:]...)
 	c.Dir = r.repoRoot
-	c.Env = append(os.Environ(), "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
+	// Env：seam 若已预设（测试注入假进程标记）就尊重它，只在末尾追加编码变量。
+	// 原来无条件 append(os.Environ(), …) 会把注入的 env 整个丢掉，假进程的
+	// 「睡住 / 退出」标记因此永远到不了子进程。
+	if c.Env == nil {
+		c.Env = os.Environ()
+	}
+	c.Env = append(c.Env, "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
 	logFile, err := os.Create(logPath) // stdout/stderr 原样落盘，不解析
 	if err != nil {
 		return err

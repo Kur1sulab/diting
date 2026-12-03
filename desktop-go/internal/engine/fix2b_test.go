@@ -7,18 +7,17 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"diting-desktop/internal/testutil"
 )
 
 func TestStopBeforeStartAbortsLaunch(t *testing.T) {
-	if !isWindows() {
-		t.Skip("假进程用例基于 cmd，仅 Windows")
-	}
 	dir := t.TempDir()
 	writeEngineStub(t, dir)
 	r := NewRunner(dir, dir, "")
 	r.Command = func(name string, args ...string) *exec.Cmd {
 		// 睡 5 秒的假 python：若 Start 未自检，进程会真的起来
-		return exec.Command("cmd", "/c", "ping", "-n", "6", "127.0.0.1", "-w", "1000", ">nul")
+		return testutil.Sleep() // 跨平台「长跑假进程」：睡住等父进程 kill
 	}
 	r.SetSink(newFakeSink())
 
@@ -44,14 +43,11 @@ func TestStopBeforeStartAbortsLaunch(t *testing.T) {
 
 // 防回归：正常 Start 不受旗标残留影响（无 Stop 时照常起）。
 func TestStartWithoutStopStillWorks(t *testing.T) {
-	if !isWindows() {
-		t.Skip("假进程用例基于 cmd，仅 Windows")
-	}
 	dir := t.TempDir()
 	writeEngineStub(t, dir)
 	r := NewRunner(dir, dir, "")
 	r.Command = func(name string, args ...string) *exec.Cmd {
-		return exec.Command("cmd", "/c", "ping", "-n", "6", "127.0.0.1", "-w", "1000", ">nul")
+		return testutil.Sleep() // 跨平台「长跑假进程」：睡住等父进程 kill
 	}
 	r.SetSink(newFakeSink())
 	if err := r.Start("t-normal", "icp", "xycovo.com", nil); err != nil {
