@@ -83,6 +83,14 @@ func (p ProbeResult) MarshalJSON() ([]byte, error) {
 
 var titleRe = regexp.MustCompile(`(?i)<title[^>]*>([^<]{0,80})`)
 
+// These seams keep verification tests offline and make the network policy explicit.
+var dnsResolver = func(ctx context.Context, host string, timeout time.Duration) []string {
+	return dnsLookupCtx(ctx, host, timeout)
+}
+var httpProber = func(ctx context.Context, host string, timeout time.Duration, port int) ProbeResult {
+	return httpProbeCtx(ctx, host, timeout, port)
+}
+
 // HTTPProbe 对单个主机做一次轻量 HTTP 探测（先 https 后 http），
 // 对齐 subdomain.py:141-158。port>0 时拼 :port 后缀；全失败返回零值。
 func HTTPProbe(host string, timeout time.Duration, port int) ProbeResult {
@@ -104,7 +112,13 @@ func httpProbeCtx(ctx context.Context, host string, timeout time.Duration, port 
 		if ctx.Err() != nil { // 尝试间检查点（第一步①）
 			return ProbeResult{}
 		}
-		r := netutil.Fetch(scheme+"://"+host+suffix, netutil.FetchOpt{Timeout: timeout, Follow: true, HopCheck: hop, Ctx: ctx})
+		url := scheme + "://" + host + suffix
+		r := netutil.Fetch(url, netutil.FetchOpt{Timeout: timeout, Follow: true, Method: "HEAD", HopCheck: hop, Ctx: ctx})
+		// 405/501 = 服务不认 HEAD，才补一次 GET；其余 4xx/5xx 是真实响应，
+		// 不再白打一次目标（与 Python http_probe 同一判据）。
+		if !r.OK || r.Status == 0 || r.Status == 405 || r.Status == 501 {
+			r = netutil.Fetch(url, netutil.FetchOpt{Timeout: timeout, Follow: true, Method: "GET", HopCheck: hop, Ctx: ctx})
+		}
 		if r.OK && r.Status != 0 {
 			title := ""
 			if m := titleRe.FindStringSubmatch(r.Body); m != nil {
@@ -165,16 +179,23 @@ func (r VerifyRow) MarshalJSON() ([]byte, error) {
 // VerifySubs 并发（低频）验证子域，对齐 subdomain.py:161-184：
 // 先 DNS 全量解析；可解析者取前 httpCap 个做 HTTP 探活；rows 保持输入序。
 func VerifySubs(subs []string, workers int, doHTTP bool, httpCap int) []VerifyRow {
-	return verifySubsCtx(context.Background(), subs, workers, doHTTP, httpCap)
+	return VerifySubsTimeout(subs, workers, doHTTP, httpCap, 3*time.Second)
+}
+
+func VerifySubsTimeout(subs []string, workers int, doHTTP bool, httpCap int, timeout time.Duration) []VerifyRow {
+	return verifySubsCtx(context.Background(), subs, workers, doHTTP, httpCap, timeout)
 }
 
 // verifySubsCtx 是 VerifySubs 的取消变体（第一步①连带件：verify worker 池
 // 检查点）——发新 worker 前检查 ctx，取消即停止派发后续任务，已派发任务
 // 经 dnsLookupCtx/httpProbeCtx 随 ctx 秒级收敛；rows 保持输入序。
 // 旧签名委托本函数，存量测试零改动。
-func verifySubsCtx(ctx context.Context, subs []string, workers int, doHTTP bool, httpCap int) []VerifyRow {
+func verifySubsCtx(ctx context.Context, subs []string, workers int, doHTTP bool, httpCap int, timeout time.Duration) []VerifyRow {
 	if workers < 1 {
 		workers = 1
+	}
+	if workers > 32 {
+		workers = 32
 	}
 	if httpCap <= 0 {
 		httpCap = 120
@@ -196,7 +217,7 @@ func verifySubsCtx(ctx context.Context, subs []string, workers int, doHTTP bool,
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			dnsMap[i] = dnsLookupCtx(ctx, h, 3*time.Second)
+			dnsMap[i] = dnsResolver(ctx, h, timeout)
 		}(i, h)
 	}
 	wg.Wait()
@@ -234,7 +255,7 @@ func verifySubsCtx(ctx context.Context, subs []string, workers int, doHTTP bool,
 				defer wg2.Done()
 				sem2 <- struct{}{}
 				defer func() { <-sem2 }()
-				httpMap[i] = httpProbeCtx(ctx, h, 5*time.Second, 0)
+				httpMap[i] = httpProber(ctx, h, timeout, 0)
 			}(i, subs[i])
 		}
 		wg2.Wait()
@@ -253,13 +274,17 @@ func verifySubsCtx(ctx context.Context, subs []string, workers int, doHTTP bool,
 // RunVerify 读取 out/subdomains.txt 验证存活，写 subdomains_live.json（全量）+
 // subdomains_live.txt（仅 live），打印摘要前 20 条，对齐 subdomain.py:187-211。
 func RunVerify(out string, workers int, doHTTP bool) []VerifyRow {
-	return RunVerifyContext(context.Background(), out, workers, doHTTP)
+	return RunVerifyContextTimeout(context.Background(), out, workers, doHTTP, 3*time.Second)
 }
 
 // RunVerifyContext 是 RunVerify 的取消变体（第一步「取消能力注入」①）：
 // 入口与验证后各设检查点——取消即收敛返回 nil、不落盘任何产物。
 // 旧签名委托本函数（Background 即原行为），cli.go 调用点零改动。
 func RunVerifyContext(ctx context.Context, out string, workers int, doHTTP bool) []VerifyRow {
+	return RunVerifyContextTimeout(ctx, out, workers, doHTTP, 3*time.Second)
+}
+
+func RunVerifyContextTimeout(ctx context.Context, out string, workers int, doHTTP bool, timeout time.Duration) []VerifyRow {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -280,7 +305,7 @@ func RunVerifyContext(ctx context.Context, out string, workers int, doHTTP bool)
 		}
 	}
 	fmt.Printf("[*] 存活验证：%d 个子域（DNS 解析 + HTTP 探活，并发 %d，低频克制）\n", len(subs), workers)
-	rows := verifySubsCtx(ctx, subs, workers, doHTTP, 120)
+	rows := verifySubsCtx(ctx, subs, workers, doHTTP, 120, timeout)
 	if err := ctx.Err(); err != nil { // 取消：不落盘（第一步①）
 		fmt.Println("[!] 存活验证已取消，不写产物")
 		return nil
@@ -310,7 +335,7 @@ func RunVerifyContext(ctx context.Context, out string, workers int, doHTTP bool)
 	if doHTTP {
 		writeWAFSummary(out, rows)
 	}
-	fmt.Printf("[+] 存活验证完成：可解析 %d 个（其中 %d 个有 HTTP 响应）-> subdomains_live.txt / .json\n", len(live), web)
+	fmt.Printf("[+] 存活验证完成：total %d / alive %d / dead %d（其中 %d 个有 HTTP 响应）-> subdomains_live.txt / .json\n", len(rows), len(live), len(rows)-len(live), web)
 	for i, r := range live {
 		if i >= 20 {
 			break

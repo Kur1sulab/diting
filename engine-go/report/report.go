@@ -217,8 +217,8 @@ func RenderMD(b map[string]any) string {
 				httpCnt++
 			}
 		}
-		a(fmt.Sprintf("- 枚举 %d 个；DNS 可解析 **%d** 个；其中 %d 个有 HTTP 响应",
-			len(subs), len(aliveRows), httpCnt))
+		a(fmt.Sprintf("- 证书日志候选（未验证）: **%d**；已验证: total **%d** / alive **%d** / dead **%d**；其中 %d 个有 HTTP 响应",
+			len(subs), len(liveRows), len(aliveRows), len(liveRows)-len(aliveRows), httpCnt))
 		if len(aliveRows) > 0 {
 			a("\n| 子域 | IP | HTTP | 标题 |")
 			a("|---|---|---|---|")

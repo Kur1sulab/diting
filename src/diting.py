@@ -186,10 +186,14 @@ def main():
     pa = sub.add_parser("all"); pa.add_argument("-t", "--target", "-d", "--domain", dest="target", required=True,
                                                 help="域名或 IP，自动识别")
     ps = sub.add_parser("subdomain"); ps.add_argument("-d", "--domain", required=True)
-    ps.add_argument("--verify", action="store_true", help="枚举后立即做存活验证（DNS + HTTP）")
+    ps.add_argument("--verify", action="store_true", help="枚举后做 DNS 存活验证")
+    ps.add_argument("--verify-http", action="store_true", help="对存活域名做 HTTP 探活（隐含 --verify）")
+    ps.add_argument("--workers", type=int, default=8, help="验证并发数（上限 32）")
+    ps.add_argument("--timeout", type=float, default=3.0, help="DNS/HTTP 单次超时秒数")
     pv = sub.add_parser("verify"); pv.add_argument("-d", "--domain", required=True,
                                                    help="对 out/<domain>/subdomains.txt 做存活验证")
     pv.add_argument("-w", "--workers", type=int, default=8, help="并发数（默认 8，低频克制）")
+    pv.add_argument("--timeout", type=float, default=3.0, help="DNS/HTTP 单次超时秒数")
     pa2 = sub.add_parser("asset"); pa2.add_argument("-d", "--domain", required=True)
     pr = sub.add_parser("reverse"); pr.add_argument("-i", "--ip", required=True)
     pi = sub.add_parser("icp"); pi.add_argument("-d", "--domain", required=True)
@@ -232,11 +236,11 @@ def main():
             from modules.subdomain import run_subdomain, run_verify
             out = make_outdir(args.domain)
             run_subdomain(args.domain, out)
-            if getattr(args, "verify", False):
-                run_verify(out)
+            if getattr(args, "verify", False) or getattr(args, "verify_http", False):
+                run_verify(out, workers=args.workers, do_http=args.verify_http, timeout=args.timeout)
         elif args.cmd == "verify":
             from modules.subdomain import run_verify
-            run_verify(make_outdir(args.domain), workers=getattr(args, "workers", 8))
+            run_verify(make_outdir(args.domain), workers=getattr(args, "workers", 8), timeout=getattr(args, "timeout", 3.0))
         elif args.cmd == "asset":
             from modules.asset import run_asset
             run_asset(args.domain, make_outdir(args.domain))

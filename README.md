@@ -33,7 +33,7 @@ IP 归属/ASN 走 ip-api。**没有一把 key 也能跑**——需要凭据的�
 
 | 模块 | 说明 |
 |---|---|
-| subdomain | OneForAll 子域枚举（未配置时自动降级证书日志查询：crt.sh → certspotter 兜底，均无需 key）；`--verify` 可做 **DNS 解析 + HTTP 探活**，把失效域名滤掉 |
+| subdomain | OneForAll 子域枚举（未配置时自动降级证书日志查询：crt.sh → certspotter 兜底，均无需 key）；默认只输出证书日志候选（不发 DNS/HTTP），`--verify` 做 DNS 存活分类，`--verify-http`（隐含 `--verify`）仅对 alive 做 HEAD，失败降级 GET（3s 超时、最多 3 层重定向）；`--workers` 上限 32，输出 total/alive/dead |
 | **intel** | **多源情报总入口**（`intel -d <domain>`）：一次并行跑「空间测绘 + 免 key 被动源 + 备案 + RDAP + IP 归属」，产物 `assets.json` / `assets.txt` / `intel.md` / `icp_<域名>.json` / `whois_<域名>.json`。给 IP 时自动切反查分支 |
 | asset | 多源资产测绘（`--sources fofa,quake,…` 选源，默认跑全部已配置源 + 免 key 源）；`--legacy` 回退到旧的两源（FOFA+Hunter）行为 |
 | **providers** | **数据源与凭据自检**：列出全部源的凭据变量、是否已配置、脱敏值（`FOFA_KEY=abcd****`）。排障第一站 |
@@ -314,7 +314,8 @@ export FOFA_EMAIL=... FOFA_KEY=... HUNTER_KEY=...   # Windows: setx；或写 ~/.
 python src/diting.py all -d example.com        # 域名全流程
 python src/diting.py all -t 47.100.49.228      # IP 全流程：反查域名 → ICP → 指纹 → API 探测
 python src/diting.py subdomain -d example.com  # 仅子域
-python src/diting.py subdomain -d example.com --verify   # 子域 + 存活验证（DNS/HTTP）
+python src/diting.py subdomain -d example.com --verify   # 子域 + DNS 存活验证（total/alive/dead）
+python src/diting.py subdomain -d example.com --verify-http --workers 8 --timeout 3  # alive 后 HTTP HEAD/GET
 python src/diting.py verify -d example.com     # 对已有 subdomains.txt 做存活验证
 python src/diting.py asset -d example.com      # 仅资产测绘
 python src/diting.py reverse -i 47.100.49.228  # 仅 IP 反查域名

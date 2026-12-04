@@ -18,9 +18,14 @@
 <main class="page" id="main-content">
   <header class="app-frame" aria-labelledby="product-title">
     <div class="brand-lockup">
-      <span class="brand-mark" aria-hidden="true">DT</span>
-      <div>
-        <p class="eyebrow">DITING · 本地证据工作台</p>
+      <div class="brand-rail">
+        <!-- 品牌位 = 产品自己的字标 + 1px 套色微偏，首屏唯一彩色焦点 -->
+        <span class="brand-word" data-word="DITING">DITING</span>
+        <span class="brand-rule" aria-hidden="true"></span>
+        <span class="brand-caption">本地证据工作台</span>
+      </div>
+      <div class="brand-copy">
+        <p class="eyebrow"><span class="eyebrow-l">READ-ONLY</span><span class="eyebrow-c">只读账本</span></p>
         <h1 id="product-title">外部暴露面答复</h1>
         <p class="lede">先看已有目击记录，再回答“对外到底暴露了什么”。回答只读，重新观察不会在此入口发起。</p>
       </div>
@@ -29,7 +34,7 @@
       <div class="runtime" aria-live="polite" aria-atomic="true">
         <span class="status-dot" id="aidot" data-state="booting" aria-hidden="true"></span>
         <span id="topmeta">正在读取进程内记录…</span>
-        <span class="version" id="ver" hidden></span>
+        <span class="version stat" id="ver" hidden></span>
       </div>
     </div>
   </header>
@@ -43,7 +48,7 @@
   <section class="intake evidence-panel" aria-labelledby="intake-title">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">01 / Ledger · 账本入口</p>
+        <p class="eyebrow"><span class="eyebrow-l">01 / LEDGER</span><span class="eyebrow-c">账本入口</span></p>
         <h2 id="intake-title">选择已有观察记录</h2>
       </div>
       <span class="scope-note">浏览器端只读 /api/jobs；记录驻留于当前进程，重启后不保证保留</span>
@@ -65,7 +70,7 @@
   <section class="answer-card evidence-panel" id="answer-card" aria-labelledby="answer-title">
     <div class="section-heading answer-heading">
       <div>
-        <p class="eyebrow">02 / Answer · 只读回答</p>
+        <p class="eyebrow"><span class="eyebrow-l">02 / ANSWER</span><span class="eyebrow-c">只读回答</span></p>
         <h2 id="answer-title">现在能确认什么</h2>
       </div>
       <span class="evidence-status" id="jobstate" data-state="unknown">未开始</span>
@@ -80,17 +85,17 @@
     <div class="metrics" id="stats" aria-label="三层暴露面统计">
       <button class="answer-metric exposure-layer" type="button" data-layer="confirmed" aria-label="查看已确认外部资产证据">
         <span class="metric-label">已确认外部资产</span>
-        <strong class="metric-value" id="c-confirmed">—</strong>
+        <strong class="metric-value stat" id="c-confirmed">—</strong>
         <span class="metric-note">接口未提供分层计数</span>
       </button>
       <button class="answer-metric exposure-layer" type="button" data-layer="reachable" aria-label="查看当前可达证据">
         <span class="metric-label">当前可达</span>
-        <strong class="metric-value" id="c-reachable">—</strong>
+        <strong class="metric-value stat" id="c-reachable">—</strong>
         <span class="metric-note">接口未提供分层计数</span>
       </button>
       <button class="answer-metric exposure-layer" type="button" data-layer="passive" aria-label="查看仅被动线索证据">
         <span class="metric-label">仅被动线索·待确认</span>
-        <strong class="metric-value" id="c-passive">—</strong>
+        <strong class="metric-value stat" id="c-passive">—</strong>
         <span class="metric-note">/api/jobs 结果没有被动线索字段</span>
       </button>
     </div>
@@ -116,7 +121,7 @@
   <section class="ledger evidence-panel" aria-labelledby="ledger-title">
     <div class="section-heading ledger-heading">
       <div>
-        <p class="eyebrow">03 / Asset · Sighting · 目击</p>
+        <p class="eyebrow"><span class="eyebrow-l">03 / ASSET · SIGHTING</span><span class="eyebrow-c">目击</span></p>
         <h2 id="ledger-title">账本中的资产与目击</h2>
       </div>
       <span class="ledger-hint">每条记录先显示来源与时间，再打开接口原始行</span>
@@ -156,7 +161,7 @@
   <section class="coverage-section evidence-panel" aria-labelledby="coverage-title">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">04 / Coverage · 覆盖缺口</p>
+        <p class="eyebrow"><span class="eyebrow-l">04 / COVERAGE</span><span class="eyebrow-c">覆盖缺口</span></p>
         <h2 id="coverage-title">覆盖与缺口</h2>
       </div>
       <span class="ledger-hint" id="coverage-note">只读读取已有 out/ 产物，不触发观察</span>
@@ -186,7 +191,7 @@
   <section class="drift-section evidence-panel" aria-labelledby="drift-title">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">05 / Drift · 差异</p>
+        <p class="eyebrow"><span class="eyebrow-l">05 / DRIFT</span><span class="eyebrow-c">差异</span></p>
         <h2 id="drift-title">跨运行变化</h2>
       </div>
       <span class="evidence-status" data-state="unknown">未复核</span>
@@ -196,7 +201,7 @@
 
   <footer class="receipt evidence-panel" aria-labelledby="receipt-title">
     <div>
-      <span class="eyebrow" id="receipt-title">06 / Receipt · 交付回执</span>
+      <span class="eyebrow" id="receipt-title"><span class="eyebrow-l">06 / RECEIPT</span><span class="eyebrow-c">交付回执</span></span>
       <p id="receipt-text">本页只展示 /api/jobs 与 /api/coverage 返回的结果。待确认不等于不存在。</p>
       <dl class="receipt-meta">
         <div><dt>接口记录</dt><dd id="receipt-materials">—</dd></div>
@@ -218,7 +223,7 @@
   <section class="detail-drawer evidence-panel" role="dialog" aria-modal="true" aria-labelledby="detail-title">
     <div class="detail-head">
       <div>
-        <p class="eyebrow">EvidenceLine · 原始记录优先</p>
+        <p class="eyebrow"><span class="eyebrow-l">EVIDENCE LINE</span><span class="eyebrow-c">原始记录优先</span></p>
         <h2 id="detail-title">证据详情</h2>
       </div>
       <button class="evidence-button detail-close" id="detail-close" type="button" aria-label="关闭证据详情">关闭</button>

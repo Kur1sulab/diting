@@ -596,7 +596,13 @@
     for (const layer of ['confirmed', 'reachable', 'passive']) {
       const value = layers ? layers[layer] : null;
       const metric = $(`c-${layer}`);
-      if (metric) metric.textContent = value === null ? '—' : String(value);
+      if (metric) {
+        metric.textContent = value === null ? '—' : String(value);
+        // 数字落位：160–240ms 淡入，tabular-nums 保证不抖宽
+        metric.classList.remove('is-updating');
+        void metric.offsetWidth;
+        metric.classList.add('is-updating');
+      }
       const button = document.querySelector(`.answer-metric[data-layer="${layer}"]`);
       if (!button) continue;
       const available = value !== null;
