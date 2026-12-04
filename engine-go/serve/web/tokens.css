@@ -1,11 +1,12 @@
-/* Wing design language v1 · diting 主题层
-   值与 products-design/wing-language/tokens.css 同源：这里只把变量接进本产品的既有主题层，
-   不改结构、不复制新的一套。旧语义别名（--bg/--panel/--text…）保留给既有规则读。 */
+/* 设计语言 v1.2 · diting 主题层
+   值与 products-design 下的设计语言 tokens.css 同源（见 DESIGN-LANGUAGE.md）：这里只把变量接进
+   本产品的既有主题层，不改结构、不复制新的一套。旧语义别名（--bg/--panel/--text…）保留给既有规则读。
+   品牌位只用产品字标（.brand-word），不引入任何外部图形标志。 */
 
 :root {
   color-scheme: dark;
 
-  /* wing core */
+  /* 蓝：只做焦点环/链接/短线，不铺大色块 */
   --wing-blue: #0000f2;
   --fringe-green: #79f200;
   --fringe-red: #f20000;
@@ -66,7 +67,7 @@
   --unknown: var(--ink-3);
   --unknown-soft: transparent;
 
-  /* typography scale（沿用既有档位，字体换 wing） */
+  /* typography scale（沿用既有档位，字体取自设计语言） */
   --font-sans: var(--font-body);
   --font-display: var(--font-body);
   --text-xs: 0.6875rem;
@@ -121,51 +122,53 @@
   --z-toast: 50;
 }
 
-/* 品牌翅膀：三层同图，绿/红为套色偏移层。每屏至多一处。
-   <div class="wing"><i></i><i></i><i></i></div> */
-.wing {
+/* 品牌位 = 产品字标 + 1px 套色微偏。
+   <span class="brand-word" data-word="DITING">DITING</span>
+   绿偏 +1px、红偏 -1px，opacity .18、screen 混合：近黑底上不糊字，又能看出「没对准」。
+   悬停/聚焦把偏移拉到 2px（600ms 回位）——这是整套语言里唯一的「动」。 */
+.brand-word {
   position: relative;
-  isolation: isolate;
-  color: var(--wing-blue);
-  width: min(48rem, 100% - 1rem, 52vh);
-  aspect-ratio: 1008.72 / 433.61;
-  margin-inline: auto;
-  --wing-mask: none;
-  --wing-pull-x: 0px;
-  --wing-pull-y: 0px;
+  display: inline-block;
+  font-family: var(--font-body);
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--ink);
 }
-.wing > * {
+.brand-word::before,
+.brand-word::after {
+  content: attr(data-word);
   position: absolute;
-  top: 45.957%;
-  left: 48.262%;
-  width: 50.142%;
-  aspect-ratio: 78.1 / 156.92;
-  background: currentColor;
-  rotate: 45deg;
-  translate: -50% -50%;
-  -webkit-mask: var(--wing-mask) center/contain no-repeat;
-  mask: var(--wing-mask) center/contain no-repeat;
-  -webkit-mask-mode: luminance;
-  mask-mode: luminance;
-}
-.wing > :nth-child(n+2) {
-  opacity: .45;
-  mix-blend-mode: color-dodge;
-}
-.wing > :nth-child(2) {
-  top: calc(45.957% + 1.296%);
-  left: calc(48.262% + .558%);
-  background: var(--fringe-green);
-  translate: calc(-50% + var(--wing-pull-x)) calc(-50% + var(--wing-pull-y));
-}
-.wing > :nth-child(3) {
-  top: calc(45.957% - .862%);
-  left: calc(48.262% - .928%);
-  background: var(--fringe-red);
-  translate: calc(-50% - var(--wing-pull-x)) calc(-50% - var(--wing-pull-y));
-}
-.wing:not([data-pulled]) > :nth-child(n+2) {
+  inset: 0;
+  opacity: .18;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  translate: var(--brand-shift, 1px) 0;
   transition: translate var(--dur-settle) var(--ease-settle);
+}
+.brand-word::before { color: var(--fringe-green); }
+.brand-word::after { color: var(--fringe-red); translate: calc(-1 * var(--brand-shift, 1px)) 0; }
+.brand-word:hover,
+.brand-word:focus-visible { --brand-shift: 2px; }
+
+/* 字标下方 1px 短线，左端一处套色偏（可选，用于侧栏） */
+.brand-rule {
+  position: relative;
+  display: block;
+  height: 1px;
+  background: var(--line);
+  margin-top: 10px;
+}
+.brand-rule::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: 28px;
+  height: 1px;
+  background: var(--wing-blue);
+  box-shadow: 1px 0 0 rgba(121, 242, 0, .55), -1px 0 0 rgba(242, 0, 0, .55);
 }
 
 .wordmark {

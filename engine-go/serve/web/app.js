@@ -1161,34 +1161,6 @@
     window.open(`/api/jobs/${encodeURIComponent(state.current.id)}/report.md`, '_blank', 'noopener');
   });
 
-  /* 套色拉动：指针在品牌区移动时，绿朝指针、红反向；离开 0.6s 回位。 */
-  function initWingPull() {
-    const wing = $('wing');
-    if (!wing) return;
-    const zone = wing.closest('.brand-rail') || wing;
-    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) return;
-    const MAX = 5; // px，套色偏移最大位移
-    const move = (event) => {
-      const box = wing.getBoundingClientRect();
-      const dx = (event.clientX - (box.left + box.width / 2)) / Math.max(box.width / 2, 1);
-      const dy = (event.clientY - (box.top + box.height / 2)) / Math.max(box.height / 2, 1);
-      wing.setAttribute('data-pulled', '');
-      wing.style.setProperty('--wing-pull-x', `${(dx * MAX).toFixed(2)}px`);
-      wing.style.setProperty('--wing-pull-y', `${(dy * MAX).toFixed(2)}px`);
-    };
-    const settle = () => {
-      wing.removeAttribute('data-pulled');
-      wing.style.setProperty('--wing-pull-x', '0px');
-      wing.style.setProperty('--wing-pull-y', '0px');
-    };
-    zone.addEventListener('pointermove', move);
-    zone.addEventListener('pointerleave', settle);
-    zone.addEventListener('blur', settle, true);
-  }
-
-  initWingPull();
-
   // 单一高对比主题：答复卡要可打印、可投屏，多一套主题就多一套对比度要验。
   // 设计裁剪第 6 条（砍主题切换与装饰性仪表盘）——不要把这个开关加回来。
   document.documentElement.dataset.theme = 'dark';

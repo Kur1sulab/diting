@@ -113,7 +113,7 @@ a:focus-visible {
   gap: var(--space-6);
 }
 
-/* 品牌位：翅膀 + 字标。翅膀每屏只出现一次，是本屏唯一的彩色焦点 */
+/* 品牌位：产品自己的字标 + 1px 套色微偏，是本屏唯一的彩色焦点 */
 .brand-rail {
   display: flex;
   flex: 0 0 164px;
@@ -122,15 +122,12 @@ a:focus-visible {
   gap: var(--space-2);
 }
 
-.brand-wing {
-  width: 164px;
-  margin: 0;
-  --wing-mask: url('/wing.svg');
+.brand-word {
+  font-size: 22px;
 }
 
-.brand-wordmark {
-  color: var(--ink);
-  font-size: 22px;
+.brand-rail .brand-rule {
+  width: 100%;
 }
 
 .brand-caption {
@@ -1269,10 +1266,6 @@ p {
 
   .brand-rail {
     flex-basis: auto;
-  }
-
-  .brand-wing {
-    width: 128px;
   }
 
   .intake,
