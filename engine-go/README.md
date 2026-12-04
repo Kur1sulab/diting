@@ -45,7 +45,7 @@ C:/Go/go/bin/go.exe test ./...                              # 全部单测 + Pyt
 | `paths -u` | `modules.paths` | ✅ c2（19 条字典 + 软 404 基线 + 复验） |
 | `jsintel -u` | `modules.jsintel` | ✅ 已移植（端点/敏感线索/域名三通道；值只留前 4 位打码；WAF 优雅降级；单测 + parity 24 项矩阵） |
 | `portscan -t` | `modules.portscan` | ✅ 已移植（96 端口常用表 + banner 轻量识别；并发 ≤32 / 超时 1.5s；`--ports 80,443,8000-8100`） |
-| `poc -t -p` | `modules.poc_engine`（YAML 引擎） | ✅ c2（gopkg.in/yaml.v3，仓库唯一第三方依赖） |
+| `poc -t -p` | `modules.poc_engine`（YAML 引擎） | ✅ c2（gopkg.in/yaml.v3，仓库唯一第三方依赖）；**默认只读**：仅 GET/HEAD/OPTIONS，写方法需模板 `allow_mutating: true` + CLI `--allow-mutating` 双放行 |
 | `patchdiff -r` | `modules.patchdiff` | ✅ 已移植（本地 git 子进程 + 12/8 条信号表 + semgrep 规则骨架；`--commit/--range/--limit/--emit-rule`；零外联） |
 | `llm -d` | ~~`modules.llm_assist`~~ | ❌ **不移植，弃用**（Python 版也已整体移除该模块，两侧行为一致：提示并 exit 2） |
 | `report -t` | `modules.report` | ✅ c2（资产档案 + 证据包 zip） |

@@ -376,6 +376,31 @@ requests:
         status: [200, 401, 403]
 ```
 
+**默认只读，写方法需双开关**：POC 引擎只发 GET / HEAD / OPTIONS——POST / PUT /
+PATCH / DELETE 等写方法默认拒绝执行，且被拒模板**一条请求都不发**（预检先于任何
+网络动作）。确需写方法时，两处必须同时声明，缺一不可：
+
+1. 模板该请求加 `allow_mutating: true`（第一道开关）；
+2. 命令行加 `--allow-mutating`（第二道开关）。
+
+```yaml
+requests:
+  - method: POST
+    path: "/probe"
+    allow_mutating: true        # 模板侧开关
+    body: "x=1"
+    matchers:
+      - type: status
+        status: [200]
+```
+
+```bash
+diting poc -t https://example.com -p pocs/example.yaml --allow-mutating   # CLI 侧开关
+```
+
+双开关齐备才会真实写入；只开一侧仍按只读拒绝，错误信息会写明缺哪一侧。
+（当前为 Go 内核 `diting poc` 口径；Python 版 `diting.py poc` 的同等开关下一轮对齐。）
+
 ## llm 模块弃用声明
 
 `llm` 模块（LLM 辅助解读）已**整体移除**：它会把子域/资产/指纹/敏感路径打包

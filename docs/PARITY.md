@@ -99,6 +99,7 @@ parity 项沿用 `RequiresPython` 的 `python` 口径；CI=true 时全部 Skip�
 | patchdiff 失败口径 | Python `run_patchdiff` 非仓库时返回 `{'ok': False, 'error': …}`，但 diting.py 不看返回值 → **exit 0**；Go 返回 error → CLI `[!]` + exit 1 | **有意偏差**（脚本不该把「不是 git 仓库」当成功继续跑）；契约面：Go 以 error 表达 ok=False |
 | patchdiff limit=0 | Python 显式 `limit=0` → `git log -n 0` → 空结果；Go `Limit<=0` 视同未设置取默认 20 | 有意偏差（库 API 零值可用；CLI 恒显式传 20，无差异面） |
 | 私网表的 Python 版本口径 | ipaddress 私网表随 CPython 版本漂移：3.8 与 3.13 差异段 = IPv4 192.0.0.0/29(+170/31)→/24、IPv6 新增 64:ff9b:1::/48、2002::/16、3fff::/20。**Go 表统一按 3.13 口径**（与 CI runner 一致）；本机 3.8 引擎在上述 4 个极端段上更宽松（不影响 fake-ip/RFC1918/回环等核心场景） | 探针测试版本感知：python <3.9 跳过版本差异段对照（netutil:TestIPBlockedMatchesPython） |
+| POC 写方法 | Python `run_poc` 按模板 Method 直发；Go 侧默认只读（仅 GET/HEAD/OPTIONS），写方法需模板 `allow_mutating: true` + CLI `--allow-mutating` 双放行，被拒模板零请求发出 | **有意偏差**（产品铁律「引擎只读」，2026-11-30 评审整改；Python 侧同等开关下一轮对齐） |
 
 ## ⑤ 真实目标对照（xycovo.com，白名单内自有资产，人工验收 2026-10-02 20:14-20:20）
 

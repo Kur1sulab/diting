@@ -46,7 +46,8 @@ const helpText = `diting — 资产测绘引擎（Go 单文件内核，仅限授
   diting baseline -d example.com [--checks secheaders,webfiles]  # 暴露面基线 8 检查
   diting mailauth -d example.com        # 邮件认证体检：DMARC/SPF include 链+lookup 计数/
                                          # DKIM 常见选择器/BIMI（纯 DNS TXT，只读）
-  diting poc -t https://example.com -p pocs/example.yaml  # YAML POC 引擎
+  diting poc -t https://example.com -p pocs/example.yaml  # YAML POC 引擎（默认只读 GET/HEAD/OPTIONS；
+                                         # 写方法需模板 allow_mutating + --allow-mutating 双放行）
   diting patchdiff -r /path/to/repo [--commit SHA|--range A..B] [--limit N] [--emit-rule f.yaml]
                                          # 补丁差分 → 变种狩猎（本地 git 仓库，零外联）
   diting report -t example.com          # 资产档案 + 证据包
@@ -314,13 +315,20 @@ func dispatch(cmd string, rest []string) int {
 		fs := newFlagSet()
 		target := fs.String("t", "", "")
 		pocFile := fs.String("p", "", "")
-		if c := parseOrUsage(fs, rest, cmd, "poc -t <target> -p <poc>"); c != -1 {
+		// 只读硬化第二道开关：默认 false，写方法必须显式放行。
+		allowMutating := fs.Bool("allow-mutating", false, "放行 POC 写方法（POST/PUT/PATCH 等）；仍需模板内 allow_mutating: true 同时声明")
+		usage := "poc -t <target> -p <poc> [--allow-mutating]"
+		if c := parseOrUsage(fs, rest, cmd, usage); c != -1 {
 			return c
 		}
 		if *target == "" || *pocFile == "" {
-			return missingArgs(cmd, "poc -t <target> -p <poc>")
+			return missingArgs(cmd, usage)
 		}
-		poc.RunPOC(*target, *pocFile) // diting.py 不以命中与否改变退出码
+		// diting.py 不以命中与否改变退出码；但模板被拒/读不出属于执行错误，返回 1。
+		if _, err := poc.RunWithOptions(*target, *pocFile, poc.Options{AllowMutating: *allowMutating}); err != nil {
+			fmt.Printf("[!] %v\n", err)
+			return 1
+		}
 		return 0
 
 	case "patchdiff": // diting.py:208-213 / 266-270：-r/--repo 必填，--commit/--range/--limit/--emit-rule
