@@ -91,8 +91,9 @@ def render_md(b: dict) -> str:
     subs = b["subdomains"]
     live_rows = [r for r in b["subdomains_live"] if r.get("alive")]
     if subs or live_rows:
+        dead = len(b["subdomains_live"]) - len(live_rows)
         a("## 2. 子域与存活\n")
-        a(f"- 枚举 {len(subs)} 个；DNS 可解析 **{len(live_rows)}** 个；"
+        a(f"- 证书日志候选（未验证）: **{len(subs)}**；已验证: total **{len(b['subdomains_live'])}** / alive **{len(live_rows)}** / dead **{dead}**；"
           f"其中 {len([r for r in live_rows if r.get('http', {}).get('status')])} 个有 HTTP 响应")
         if live_rows:
             a("\n| 子域 | IP | HTTP | 标题 |")

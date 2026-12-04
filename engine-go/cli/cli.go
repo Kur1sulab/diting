@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -187,13 +188,16 @@ func dispatch(cmd string, rest []string) int {
 		fs := newFlagSet()
 		domain := fs.String("d", "", "")
 		domainAlias := fs.String("domain", "", "")
-		verify := fs.Bool("verify", false, "枚举后立即做存活验证（DNS + HTTP）")
-		if c := parseOrUsage(fs, rest, cmd, "subdomain -d <domain> [--verify]"); c != -1 {
+		verify := fs.Bool("verify", false, "枚举后做 DNS 存活验证")
+		verifyHTTP := fs.Bool("verify-http", false, "对存活域名做 HTTP 探活（隐含 --verify）")
+		workers := fs.Int("workers", 8, "验证并发数（上限 32）")
+		timeout := fs.Duration("timeout", 3*time.Second, "DNS/HTTP 单次超时")
+		if c := parseOrUsage(fs, rest, cmd, "subdomain -d <domain> [--verify] [--verify-http] [--workers 8] [--timeout 3s]"); c != -1 {
 			return c
 		}
 		d := pickAliasLastWins(rest, map[string]*string{"-d": domain, "--domain": domainAlias})
 		if d == "" {
-			return missingArgs(cmd, "subdomain -d <domain> [--verify]")
+			return missingArgs(cmd, "subdomain -d <domain> [--verify] [--verify-http]")
 		}
 		out, err := MakeOutdir(d)
 		if err != nil {
@@ -203,8 +207,8 @@ func dispatch(cmd string, rest []string) int {
 		if _, err := subdomain.Run(d, out); err != nil {
 			return 1 // fix3：写盘失败 → fail 事件 + exit 1（对齐 Python safe_write 抛错）
 		}
-		if *verify {
-			subdomain.RunVerify(out, 8, true)
+		if *verify || *verifyHTTP {
+			subdomain.RunVerifyContextTimeout(context.Background(), out, *workers, *verifyHTTP, *timeout)
 		}
 		return 0
 

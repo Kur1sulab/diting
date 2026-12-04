@@ -95,7 +95,8 @@ def _from_certspotter(domain: str) -> list:
     return sorted(subs)
 
 
-def run_subdomain(domain: str, out: str):
+def run_subdomain(domain: str, out: str, verify: bool = False, verify_http: bool = False,
+                  workers: int = 8, timeout: float = 3.0):
     subs = _from_oneforall(domain, out)
     if subs:
         src = "OneForAll"
@@ -119,6 +120,8 @@ def run_subdomain(domain: str, out: str):
     result_path = netutil.safe_write(out, "subdomains.txt",
                                      "\n".join(subs) + ("\n" if subs else ""))
     print(f"[+] 子域枚举完成（{src}，{len(subs)} 个）-> {result_path}")
+    if verify or verify_http:
+        run_verify(out, workers=workers, do_http=verify_http, timeout=timeout)
     return subs
 
 
@@ -144,7 +147,7 @@ def dns_lookup(host: str, timeout: float = 3.0) -> list:
     return sorted(ips)
 
 
-def http_probe(host: str, timeout: float = 5.0, port: int = None) -> dict:
+def http_probe(host: str, timeout: float = 3.0, port: int = None) -> dict:
     """对单个主机做一次轻量 HTTP 探测（先 https 后 http），返回状态/服务头/标题。"""
     import re
     try:
@@ -153,7 +156,12 @@ def http_probe(host: str, timeout: float = 5.0, port: int = None) -> dict:
         import netutil
     suffix = f":{port}" if port else ""
     for scheme in ("https", "http"):
-        r = netutil.fetch(f"{scheme}://{host}{suffix}", timeout=timeout, follow=True)
+        url = f"{scheme}://{host}{suffix}"
+        r = netutil.fetch(url, timeout=timeout, follow=True, method="HEAD", max_redirects=3)
+        # HEAD 不是每个服务都实现：405/501 是「这个服务不认 HEAD」，才补一次 GET；
+        # 其余 4xx/5xx 是真实业务响应，不能为了拿 200 再打一次目标。
+        if (not r.get("ok")) or r.get("status") in (405, 501):
+            r = netutil.fetch(url, timeout=timeout, follow=True, method="GET", max_redirects=3)
         if r.get("ok") and r.get("status"):
             title = ""
             m = re.search(r"<title[^>]*>([^<]{0,80})", r.get("body", ""), re.I)
@@ -164,7 +172,8 @@ def http_probe(host: str, timeout: float = 5.0, port: int = None) -> dict:
     return {}
 
 
-def verify_subs(subs: list, workers: int = 8, do_http: bool = True, http_cap: int = 120) -> list:
+def verify_subs(subs: list, workers: int = 8, do_http: bool = False, http_cap: int = 120,
+                timeout: float = 3.0, resolver=dns_lookup, prober=http_probe) -> list:
     """并发（低频）验证子域：先 DNS 解析，能解析的再做一次 HTTP 探活。
 
     返回 [{host, ips, alive(bool), http:{...}}]；alive 仅当 DNS 可解析。
@@ -174,7 +183,8 @@ def verify_subs(subs: list, workers: int = 8, do_http: bool = True, http_cap: in
     if not subs:
         return out
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
-        dns_map = dict(zip(subs, ex.map(dns_lookup, subs)))
+        workers = max(1, min(int(workers), 32))
+        dns_map = dict(zip(subs, ex.map(lambda h: resolver(h, timeout=timeout), subs)))
     resolved = [h for h in subs if dns_map.get(h)]
     http_map = {}
     if do_http and resolved:
@@ -182,7 +192,7 @@ def verify_subs(subs: list, workers: int = 8, do_http: bool = True, http_cap: in
         if len(resolved) > http_cap:
             print(f"[!] 可解析主机 {len(resolved)} 个，HTTP 探活只做前 {http_cap} 个（避免压力）")
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
-            http_map = dict(zip(targets, ex.map(http_probe, targets)))
+            http_map = dict(zip(targets, ex.map(lambda h: prober(h, timeout=timeout), targets)))
     for h in subs:
         ips = dns_map.get(h) or []
         row = {"host": h, "ips": ips, "alive": bool(ips), "http": http_map.get(h, {})}
@@ -190,7 +200,7 @@ def verify_subs(subs: list, workers: int = 8, do_http: bool = True, http_cap: in
     return out
 
 
-def run_verify(out: str, workers: int = 8, do_http: bool = True) -> list:
+def run_verify(out: str, workers: int = 8, do_http: bool = False, timeout: float = 3.0) -> list:
     """读取 out/subdomains.txt，验证存活，写 subdomains_live.json + subdomains_live.txt。"""
     import json as _json
     src = os.path.join(out, "subdomains.txt")
@@ -200,14 +210,15 @@ def run_verify(out: str, workers: int = 8, do_http: bool = True) -> list:
     with open(src, encoding="utf-8") as f:                # with 管理句柄（自审发现漏了）
         subs = [l.strip() for l in f if l.strip()]
     print(f"[*] 存活验证：{len(subs)} 个子域（DNS 解析 + HTTP 探活，并发 {workers}，低频克制）")
-    rows = verify_subs(subs, workers=workers, do_http=do_http)
+    rows = verify_subs(subs, workers=workers, do_http=do_http, timeout=timeout)
     live = [r for r in rows if r["alive"]]
     web = [r for r in live if r["http"].get("status")]
     netutil.safe_write(out, "subdomains_live.json",
                        _json.dumps(rows, ensure_ascii=False, indent=2))
     netutil.safe_write(out, "subdomains_live.txt",
                        "\n".join(r["host"] for r in live) + ("\n" if live else ""))
-    print(f"[+] 存活验证完成：可解析 {len(live)} 个（其中 {len(web)} 个有 HTTP 响应）-> subdomains_live.txt / .json")
+    dead = len(rows) - len(live)
+    print(f"[+] 存活验证完成：total {len(rows)} / alive {len(live)} / dead {dead}（其中 {len(web)} 个有 HTTP 响应）-> subdomains_live.txt / .json")
     for r in live[:20]:
         h = r["http"]
         info = f"{h.get('scheme')}://{h.get('status')} {h.get('title', '')[:28]}" if h else "（无 HTTP 响应）"

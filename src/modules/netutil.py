@@ -19,7 +19,7 @@ _RAND = secrets.token_hex(5)          # 基线探针随机串（secrets 源，�
 
 
 def fetch(url: str, timeout: int = 12, follow: bool = True, max_bytes: int = 200000,
-          method: str = None, data=None, headers: dict = None) -> dict:
+          method: str = None, data=None, headers: dict = None, max_redirects: int = 10) -> dict:
     """单次 HTTP 请求，返回结构化结果（不抛异常）。
 
     各模块的统一请求底座：内部只走 opener.open，不经 urlopen；协议白名单
@@ -42,8 +42,12 @@ def fetch(url: str, timeout: int = 12, follow: bool = True, max_bytes: int = 200
     hdrs.update(headers or {})
     try:
         req = urllib.request.Request(url, headers=hdrs, data=data, method=method)
-        opener = urllib.request.build_opener(urllib.request.HTTPRedirectHandler() if follow
-                                             else urllib.request.HTTPHandler)
+        if follow:
+            class LimitedRedirect(urllib.request.HTTPRedirectHandler):
+                max_redirections = max(0, int(max_redirects))
+            opener = urllib.request.build_opener(LimitedRedirect())
+        else:
+            opener = urllib.request.build_opener(urllib.request.HTTPHandler)
         with opener.open(req, timeout=timeout) as r:          # type: ignore[attr-defined]
             raw = r.read(max_bytes)
             out.update(ok=True, status=r.status, size=len(raw),
