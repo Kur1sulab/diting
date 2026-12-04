@@ -5,6 +5,23 @@
 
 > 本文件自 v4.0.4 起维护；更早的版本沿革见 `git log` 与 GitHub Releases。
 
+## v4.1.0 — 2026-12-04
+
+### 新增 · POC 只读硬化（Go 与 Python 同一套判据）
+
+产品铁律是「引擎只读」，但 POC 引擎此前按模板 Method 直发，YAML 写个 `method: POST`
+就能让引擎对目标写数据——11-30 评审点名的口子，本轮在两侧一起收掉。
+
+- **判据**：默认只发 GET / HEAD / OPTIONS；写方法必须两处同时声明——模板该请求
+  `allow_mutating: true`，命令行 `--allow-mutating`。缺一侧仍按只读拒绝，错误信息写明缺哪侧。
+- **预检先于网络**：整份模板先全量校验，任何一条越权就一条请求都不发。
+- **两侧对齐**：Go 侧 `engine-go/poc` 新增 `CheckMethod` / `CheckTemplate` 与
+  `--allow-mutating`；Python 侧 `poc_engine.check_methods()` 同语义，`diting.py poc`
+  也加了 `--allow-mutating`。`docs/PARITY.md` 该行从「有意偏差」改为「一致」。
+- **退出码变化**：模板被拒或读不出时退出码由 0 改为 1（命中与否仍不改退出码），
+  脚本调用方需知悉。
+- **测试**：`engine-go/poc` 14 例（新增 9）、CLI 门面 4 断言、
+  `tests/test_poc_readonly.py` 6 例（含「拒绝时 fetch 一次都没被调用」）；Python 全量 84 passed。
 ## v4.0.6 — 2026-12-03
 
 ### 修复 · 桌面壳测试跨平台（两条安全回归在非 Windows 平台形同虚设）
