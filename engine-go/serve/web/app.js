@@ -946,9 +946,11 @@
   }
 
   function renderDrift() {
-    $('drift-copy').textContent = state.coverage && state.coverage.targets.length > 1
-      ? '已读取多个目标的覆盖快照；当前服务没有两次观察之间的稳定标识和差异端点，变化仍标为未复核。'
-      : '浏览器端只收到进程内任务快照，没有稳定的跨运行历史或差异接口；本页不把当前账本与历史目录推断为新增、消失或状态变化。';
+    const node = $('drift-copy');
+    if (!node) return;
+    node.textContent = state.coverage && state.coverage.targets.length > 1
+      ? '已读取多个目标的覆盖快照；结论证据回执只显示账本已记的状态变化，跨运行差异仍标为未复核。'
+      : '结论证据回执只显示账本已记的状态变化条数。这里未提供两次观察的完整对比；没有记录不等于没有变化，也不能据此判定资产消失。';
   }
 
   function renderAll() {
