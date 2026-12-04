@@ -5,6 +5,25 @@
 
 > 本文件自 v4.0.4 起维护；更早的版本沿革见 `git log` 与 GitHub Releases。
 
+## v4.2.0 — 2026-12-04
+
+### 新增 · `subdomain --verify` 存活验证
+
+证书日志（crt.sh / certspotter）给的是历史域名，里面大量早就没了。此前只收集不验证，
+等于把「证书里出现过」当成「现在还在」。
+
+- `--verify`：对域名做 DNS 解析（A/AAAA 任一成功即 alive）；`--verify-http` 再对 alive 的做 HEAD
+  （3s 超时、失败降级 GET、不跟超过 3 层重定向），记 http_status；
+- 只有 405/501（服务不认 HEAD）才补 GET，其余 4xx/5xx 是真实响应，不再白打一次目标（Go 与 Python 同判据）；
+- 报告里区分「证据里的历史域名（未验证）」与「已验证存活」，给 total / alive / dead 三个计数；
+- 不开 `--verify` 时行为与之前完全一致；并发上限 32，`--timeout` 可控。
+
+### 变更 · 控制台改为 Wing 设计语言（品牌位=字标，不搬别人的标志）
+
+- 三档底色 / 三档文字 / 1px 线 / 圆角 2-6-10 / 数字等宽 tabular-nums / 状态按「点·沿·虚线」收敛；
+- 品牌位是 `DITING` 字标 + 1px 套色微偏（绿 +1px、红 −1px，`opacity .18`，悬停 2px 回位），
+  **没有**把 Hermes 的翅膀搬进来——借用的是手法，不是图形；
+- 新增 `serve/brand_test.go` 反向断言：不许出现 `wing.svg` / `--wing-mask`，且必须存在 `.brand-word`。
 ## v4.1.0 — 2026-12-04
 
 ### 新增 · POC 只读硬化（Go 与 Python 同一套判据）
