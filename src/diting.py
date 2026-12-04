@@ -204,6 +204,8 @@ def main():
     pn.add_argument("--timeout", type=float, default=1.5, help="单端口连接超时秒数（默认 1.5）")
     pn.add_argument("--workers", type=int, default=32, help="并发数（默认 32，上限 32）")
     pc = sub.add_parser("poc"); pc.add_argument("-t", "--target", required=True); pc.add_argument("-p", "--poc", required=True)
+    pc.add_argument("--allow-mutating", dest="allow_mutating", action="store_true",
+                    help="允许 POC 发写方法（POST/PUT/PATCH/DELETE）；需模板同时写 allow_mutating: true")
     pl = sub.add_parser("llm"); pl.add_argument("-d", "--domain", required=True)
     ppd = sub.add_parser("patchdiff", help="补丁差分 → 变种狩猎（从修复补丁反推漏洞指纹）")
     ppd.add_argument("-r", "--repo", required=True, help="本地 git 仓库路径")
@@ -262,7 +264,7 @@ def main():
                          timeout=args.timeout, workers=args.workers)
         elif args.cmd == "poc":
             from modules.poc_engine import run_poc
-            run_poc(args.target, args.poc)
+            run_poc(args.target, args.poc, allow_mutating=getattr(args, "allow_mutating", False))
         elif args.cmd == "patchdiff":
             from modules.patchdiff import run_patchdiff
             out = make_outdir("patchdiff")

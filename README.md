@@ -399,7 +399,10 @@ diting poc -t https://example.com -p pocs/example.yaml --allow-mutating   # CLI 
 ```
 
 双开关齐备才会真实写入；只开一侧仍按只读拒绝，错误信息会写明缺哪一侧。
-（当前为 Go 内核 `diting poc` 口径；Python 版 `diting.py poc` 的同等开关下一轮对齐。）
+
+Go 内核（`diting poc`）与 Python 版（`diting.py poc`）同一套判据：Python 侧预检由
+`poc_engine.check_methods()` 完成，语义与 Go 的 `poc.CheckTemplate` 一一对应（模板越权
+时两侧都是零请求退出，退出码 1）。
 
 ## llm 模块弃用声明
 
