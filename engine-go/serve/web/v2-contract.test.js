@@ -34,4 +34,12 @@ assert(/answer\.layers/.test(app), 'answer metrics must read persisted answer la
 assert(/regenerate-answer/.test(app), 'answer card must wire its regenerate action');
 assert(/method:\s*['"]POST['"]/.test(app), 'regenerate action must use an explicit POST');
 
-console.log('v2 frontend contract: PASS (three layers, read-only Answer, sighting trace rows)');
+const proof = sectionById('answer-card');
+for (const hook of ['answer-proof', 'proof-window', 'proof-sightings', 'proof-drifts', 'proof-artifact']) {
+  assert(proof.includes(`id="${hook}"`), `answer card missing ledger proof hook: ${hook}`);
+}
+assert(/function renderLedgerProof\(job\)/.test(app), 'answer card must render ledger proof metadata');
+assert(/artifact_sha256/.test(app), 'ledger proof must expose artifact digest metadata');
+assert(/firstHeard/.test(app) && /lastHeard/.test(app), 'asset rows must carry first/last heard metadata');
+
+console.log('v2 frontend contract: PASS (three layers, read-only Answer, sighting trace rows, ledger proof)');

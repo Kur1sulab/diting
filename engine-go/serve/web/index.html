@@ -99,6 +99,18 @@
       <span id="answer-time">观察时间：待确认</span>
       <button class="evidence-button" id="regenerate-answer" type="button" hidden>重新生成</button>
     </div>
+    <div class="answer-proof" id="answer-proof" hidden>
+      <details id="proof-artifact">
+        <summary><strong>结论证据回执</strong><span id="proof-status">未提供本次产物摘要</span></summary>
+        <dl class="proof-facts" id="proof-facts" hidden>
+          <div><dt>账本观察窗口（UTC）</dt><dd id="proof-window">未提供</dd></div>
+          <div><dt>账本目击</dt><dd id="proof-sightings">未提供</dd></div>
+          <div><dt>已记录状态变化</dt><dd id="proof-drifts">未提供</dd></div>
+        </dl>
+        <dl class="provenance-list" id="proof-fields"></dl>
+        <p class="proof-note" id="proof-note"></p>
+      </details>
+    </div>
   </section>
 
   <section class="ledger evidence-panel" aria-labelledby="ledger-title">
@@ -179,7 +191,7 @@
       </div>
       <span class="evidence-status" data-state="unknown">未复核</span>
     </div>
-    <div class="drift-copy" id="drift-copy">浏览器端只收到进程内任务快照，没有稳定的跨运行历史或差异接口；本页不把当前账本与历史目录推断为新增、消失或状态变化。</div>
+    <div class="drift-copy">结论证据回执可显示账本已记的状态变化条数。这里未提供两次观察的完整对比；没有记录不等于没有变化，也不能据此判定资产消失。</div>
   </section>
 
   <footer class="receipt evidence-panel" aria-labelledby="receipt-title">
@@ -203,7 +215,7 @@
 
 <aside class="detail-panel" id="detail-panel" aria-labelledby="detail-title" aria-hidden="true" hidden>
   <div class="detail-scrim" id="detail-scrim"></div>
-  <section class="detail-drawer evidence-panel" role="dialog" aria-modal="true">
+  <section class="detail-drawer evidence-panel" role="dialog" aria-modal="true" aria-labelledby="detail-title">
     <div class="detail-head">
       <div>
         <p class="eyebrow">EvidenceLine · 原始记录优先</p>
