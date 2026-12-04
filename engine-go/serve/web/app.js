@@ -229,6 +229,8 @@
       rawRef: text(sighting && sighting.evidence_path, ''),
       detail: text(sighting && sighting.excerpt, ''),
       sightingId: text(sighting && sighting.id, ''),
+      firstHeard: text(asset.first_heard, ''),
+      lastHeard: text(asset.last_heard, ''),
     };
   }
 
@@ -246,6 +248,8 @@
       rawRef: text(trace && trace.rawRef, text(spec.rawRef, '')),
       detail: text(trace && trace.detail, text(spec.detail, jsonText(raw))),
       sightingId: text(trace && trace.sightingId, ''),
+      firstHeard: text(trace && trace.firstHeard, ''),
+      lastHeard: text(trace && trace.lastHeard, ''),
       raw,
       evidenceKind: spec.evidenceKind || 'measured',
     };
@@ -487,6 +491,96 @@
     }
     const regenerate = $('regenerate-answer');
     if (regenerate) regenerate.hidden = !(answer && answer.sentence);
+    renderLedgerProof(job);
+  }
+
+  const formatProofTime = (value) => {
+    if (!value) return '待确认';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '待确认';
+    return `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+  };
+
+  function ledgerWindow(ledger) {
+    const stamps = [];
+    const push = (value) => {
+      if (!value) return;
+      const date = new Date(value);
+      if (!Number.isNaN(date.getTime())) stamps.push(date.getTime());
+    };
+    for (const run of Array.isArray(ledger.runs) ? ledger.runs : []) push(run && run.at);
+    for (const sighting of Array.isArray(ledger.sightings) ? ledger.sightings : []) push(sighting && sighting.at);
+    if (!stamps.length) return null;
+    stamps.sort((left, right) => left - right);
+    return [new Date(stamps[0]), new Date(stamps[stamps.length - 1])];
+  }
+
+  function renderLedgerProof(job) {
+    const wrap = $('answer-proof');
+    if (!wrap) return;
+    const ledger = job && job.ledger;
+    const usable = Boolean(ledger && (Array.isArray(ledger.events) || Array.isArray(ledger.sightings) || Array.isArray(ledger.runs)));
+    wrap.hidden = !usable;
+    if (!usable) return;
+
+    const events = Array.isArray(ledger.events) ? ledger.events : [];
+    const event = events.length ? events[events.length - 1] : null;
+    const digest = text(event && event.artifact_sha256, '');
+    const status = $('proof-status');
+    if (status) {
+      status.textContent = digest
+        ? `产物摘要 ${digest.slice(0, 12)}…${digest.slice(-8)} · ${text(event && event.status, '状态未提供')}`
+        : '未提供本次产物摘要';
+    }
+
+    const window = ledgerWindow(ledger);
+    const facts = $('proof-facts');
+    if (facts) facts.hidden = !window && !digest;
+    const windowCell = $('proof-window');
+    if (windowCell) windowCell.textContent = window
+      ? `${formatProofTime(window[0])} → ${formatProofTime(window[1])}`
+      : '未提供账本时间戳';
+
+    const sightings = Array.isArray(ledger.sightings) ? ledger.sightings : [];
+    const sources = new Set(sightings.map((row) => text(row && row.source, '')).filter(Boolean));
+    const sightingsCell = $('proof-sightings');
+    if (sightingsCell) sightingsCell.textContent = sightings.length
+      ? `${sightings.length} 条 · ${sources.size} 个来源`
+      : '账本尚无目击记录';
+
+    const drifts = Array.isArray(ledger.drifts) ? ledger.drifts : [];
+    const latest = drifts.length ? drifts[drifts.length - 1] : null;
+    const driftsCell = $('proof-drifts');
+    if (driftsCell) driftsCell.textContent = drifts.length
+      ? `${drifts.length} 条 · 最近 ${text(latest && latest.asset_key, '未知资产')} ${text(latest && latest.from_state, '?')} → ${text(latest && latest.to_state, '?')}`
+      : '未记录状态变化';
+
+    const fields = $('proof-fields');
+    if (fields) {
+      fields.textContent = '';
+      const rows = [
+        ['账本根', text(ledger.root, '')],
+        ['账本事件', event ? `${text(event.id, '未命名事件')} · ${formatProofTime(event.timestamp)}` : ''],
+        ['证据产物', text(event && event.artifact_path, '')],
+        ['产物 SHA-256', digest],
+        ['账本规模', `运行 ${Array.isArray(ledger.runs) ? ledger.runs.length : 0} 次 · 资产 ${Array.isArray(ledger.assets) ? ledger.assets.length : 0} 个 · 回答 ${Array.isArray(ledger.answers) ? ledger.answers.length : 0} 条`],
+      ];
+      for (const [label, value] of rows) {
+        if (!value) continue;
+        const row = document.createElement('div');
+        setText(row, 'dt', label);
+        setText(row, 'dd', value, label === '产物 SHA-256' ? 'evidence-mono' : '');
+        fields.appendChild(row);
+      }
+      fields.hidden = !fields.children.length;
+    }
+
+    const note = $('proof-note');
+    if (note) {
+      note.textContent = digest
+        ? '回执只证明产物可按摘要读回校验；结论仍以账本目击与状态变化为准。'
+        : '本次任务未产出可校验的规范化产物；相关结论只能标为未复核。';
+    }
   }
 
   function formatDuration(value) {
@@ -590,6 +684,9 @@
       meta.className = 'asset-meta';
       setText(meta, 'span', `来源：${item.source}`);
       setText(meta, 'span', `时间：${item.observedAt}`);
+      if (item.firstHeard || item.lastHeard) {
+        setText(meta, 'span', `首见：${formatTime(item.firstHeard)} · 最近：${formatTime(item.lastHeard)}`);
+      }
       setText(meta, 'span', item.rawRef ? '原始记录：可定位产物' : '原始记录：未复核');
       row.appendChild(meta);
       wrap.appendChild(row);
@@ -849,9 +946,11 @@
   }
 
   function renderDrift() {
-    $('drift-copy').textContent = state.coverage && state.coverage.targets.length > 1
-      ? '已读取多个目标的覆盖快照；当前服务没有两次观察之间的稳定标识和差异端点，变化仍标为未复核。'
-      : '浏览器端只收到进程内任务快照，没有稳定的跨运行历史或差异接口；本页不把当前账本与历史目录推断为新增、消失或状态变化。';
+    const node = $('drift-copy');
+    if (!node) return;
+    node.textContent = state.coverage && state.coverage.targets.length > 1
+      ? '已读取多个目标的覆盖快照；结论证据回执只显示账本已记的状态变化，跨运行差异仍标为未复核。'
+      : '结论证据回执只显示账本已记的状态变化条数。这里未提供两次观察的完整对比；没有记录不等于没有变化，也不能据此判定资产消失。';
   }
 
   function renderAll() {

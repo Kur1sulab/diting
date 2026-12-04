@@ -34,4 +34,25 @@ assert(/answer\.layers/.test(app), 'answer metrics must read persisted answer la
 assert(/regenerate-answer/.test(app), 'answer card must wire its regenerate action');
 assert(/method:\s*['"]POST['"]/.test(app), 'regenerate action must use an explicit POST');
 
-console.log('v2 frontend contract: PASS (three layers, read-only Answer, sighting trace rows)');
+const proof = sectionById('answer-card');
+for (const hook of ['answer-proof', 'proof-window', 'proof-sightings', 'proof-drifts', 'proof-artifact']) {
+  assert(proof.includes(`id="${hook}"`), `answer card missing ledger proof hook: ${hook}`);
+}
+assert(/function renderLedgerProof\(job\)/.test(app), 'answer card must render ledger proof metadata');
+assert(/artifact_sha256/.test(app), 'ledger proof must expose artifact digest metadata');
+assert(/firstHeard/.test(app) && /lastHeard/.test(app), 'asset rows must carry first/last heard metadata');
+
+// 事故回归：WIP 曾把 index.html 的 id="drift-copy" 删掉，app.js 仍无保护地写它，
+// 运行时抛 "Cannot set properties of null"，整页被 boot 的 catch 打成 error。
+// 这里对账 app.js 所有 $('id') 引用，必须能在 index.html 或 app.js 动态模板里找到。
+const htmlIds = new Set([...html.matchAll(/id="([^"]+)"/g)].map((match) => match[1]));
+const appIds = new Set([...app.matchAll(/\$\('([^']+)'\)/g)].map((match) => match[1]));
+const dynamicIds = new Set([...app.matchAll(/id="([^"]+)"/g)].map((match) => match[1]));
+const orphans = [...appIds].filter((id) => !htmlIds.has(id) && !dynamicIds.has(id));
+assert.equal(orphans.length, 0, `app.js 引用了不存在的元素 id: ${orphans.join(', ')}`);
+assert(
+  /const node = \$'?\(?'drift-copy'\)?;/.test(app) || /if \(!node\) return;/.test(app),
+  'renderDrift must guard a missing #drift-copy',
+);
+
+console.log('v2 frontend contract: PASS (three layers, read-only Answer, sighting trace rows, ledger proof, id reconciliation)');

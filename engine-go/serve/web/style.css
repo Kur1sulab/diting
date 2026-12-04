@@ -489,6 +489,77 @@ p {
   font-size: var(--text-xs);
 }
 
+.answer-proof {
+  margin-top: var(--space-4);
+  border: var(--hairline) solid var(--line-faint);
+  border-radius: var(--radius-md);
+  background: var(--panel-inset);
+}
+
+.answer-proof summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.answer-proof summary strong {
+  color: var(--text-strong);
+}
+
+.answer-proof summary span {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.answer-proof[open] summary {
+  border-bottom: var(--hairline) solid var(--line-faint);
+}
+
+.proof-facts,
+.provenance-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+}
+
+.proof-facts div,
+.provenance-list div {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: baseline;
+}
+
+.proof-facts dt,
+.provenance-list dt {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.proof-facts dd,
+.provenance-list dd {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.proof-note {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-4);
+  color: var(--faint);
+  font-size: var(--text-xs);
+}
+
 .ledger-tools {
   flex-wrap: wrap;
   gap: var(--space-3);

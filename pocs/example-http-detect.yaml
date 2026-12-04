@@ -1,11 +1,27 @@
+# POC 模板示例：HTTP 探测（只读）
+#
+# 只读口径（2026-11-30 评审整改）：引擎默认只放行 GET / HEAD / OPTIONS，
+# 模板里写 POST / PUT / PATCH / DELETE 等方法会被拒绝执行，且整份模板
+# 一条请求都不会发出。确需写方法时必须两处同时声明，缺一不可：
+#   1) 该请求加 allow_mutating: true      （模板侧开关）
+#   2) 命令行加 --allow-mutating          （CLI 侧开关）
+# 例：diting poc -t https://example.com -p pocs/example-http-detect.yaml --allow-mutating
 id: example-admin-detect
 info:
   name: Admin Panel Detect
   severity: info
 requests:
-  - method: GET
+  - method: GET      # 只读方法，无需任何开关
     path: "/admin"
     headers: {}
     matchers:
       - type: status
         status: [200, 401, 403]
+# 写方法示例（默认不执行；双开关齐备才会真实发送，仅限授权目标）：
+#   - method: POST
+#     path: "/probe"
+#     allow_mutating: true     # 第一道开关：模板声明
+#     body: "x=1"
+#     matchers:
+#       - type: status
+#         status: [200]
