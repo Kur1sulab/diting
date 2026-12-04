@@ -68,7 +68,6 @@ a:focus-visible {
   background: var(--ink);
   font-weight: 700;
   text-decoration: none;
-  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .skip-link:focus {
@@ -100,11 +99,23 @@ a:focus-visible {
 }
 
 .app-frame {
+  position: relative;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-8);
   padding-bottom: var(--space-6);
   border-bottom: 1px solid var(--line-strong);
+}
+
+/* 翼根：这条通栏线的左端先落 40px 蓝，其余留白 */
+.app-frame::before {
+  content: "";
+  position: absolute;
+  inset-block-end: -1px;
+  inset-inline-start: 0;
+  inline-size: 44px;
+  block-size: 1px;
+  background: var(--ink-blue);
 }
 
 .brand-lockup {
@@ -155,7 +166,7 @@ p {
   font-size: var(--text-display);
   font-weight: 700;
   line-height: 1.05;
-  letter-spacing: 0; /* 中文标题不加字距 */
+  letter-spacing: var(--track-heading);
 }
 
 .eyebrow {
@@ -332,10 +343,10 @@ p {
   margin-bottom: 0;
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0; /* 中文标题不加字距 */
+  line-height: 1.25;
+  letter-spacing: var(--track-heading);
 }
 
 .scope-note,
@@ -376,12 +387,12 @@ p {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-1);
   color: var(--ink);
-  background: var(--surface-1);
+  background: transparent;
   font-size: 13px;
 }
 
 .evidence-control:hover {
-  border-color: var(--ink-3);
+  border-color: var(--ink-2);
 }
 
 .record-picker select {
@@ -494,7 +505,7 @@ p {
   gap: var(--space-1);
   padding: var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--r-2);
+  border-radius: var(--r-1);
   color: var(--ink);
   background: transparent;
   text-align: left;
@@ -775,6 +786,8 @@ p {
 }
 
 .empty-state {
+  position: relative;
+  isolation: isolate;
   display: grid;
   place-content: center;
   min-block-size: 180px;
@@ -782,10 +795,27 @@ p {
   margin: var(--space-3);
   padding: var(--space-8);
   border: 1px dashed var(--line);
-  border-radius: var(--r-2);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--ink-2);
   text-align: center;
+}
+
+/* 空态是「还没落墨的纸」：只在块顶留一条刻线带（约 5% 视口），双向淡出 */
+.empty-state::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  block-size: 64px;
+  z-index: -1;
+  background-image: var(--engrave-dot);
+  background-size: var(--engrave-size);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 100%), linear-gradient(90deg, #000 0%, #000 55%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(180deg, #000 0%, transparent 100%), linear-gradient(90deg, #000 0%, #000 55%, transparent 100%);
+  mask-composite: intersect;
+  opacity: .6;
+  pointer-events: none;
 }
 
 .empty-state strong {
@@ -922,7 +952,7 @@ p {
   block-size: var(--row-head);
   border-bottom: 1px solid var(--line-strong);
   color: var(--ink-3);
-  background: var(--surface-2);
+  background: var(--paper);
   font-size: 11px;
   font-weight: 600;
 }
@@ -988,7 +1018,7 @@ p {
 /* 命中=绿单点；待复核=虚线；损坏=红 */
 .coverage-cell[data-state="reachable"] {
   border-style: solid;
-  border-color: rgba(121, 242, 0, .32);
+  border-color: rgba(58, 109, 13, .55);
   color: var(--ink);
 }
 
@@ -1009,8 +1039,19 @@ p {
 
 .coverage-cell[data-state="broken"] {
   border-style: solid;
-  border-color: rgba(242, 0, 0, .36);
-  color: var(--fringe-red);
+  border-color: rgba(108, 8, 13, .65);
+  color: var(--ink-2);
+}
+
+/* 红只做标记，不做字色：6c080d 当文字在纸黑上读不出来 */
+.coverage-cell[data-state="broken"]::before {
+  content: "";
+  display: inline-block;
+  inline-size: 4px;
+  block-size: 4px;
+  margin-inline-end: 6px;
+  background: var(--ink-red);
+  vertical-align: middle;
 }
 
 .coverage-gap,
@@ -1118,9 +1159,9 @@ p {
   inline-size: min(100%, var(--detail-width));
   border-block: 0;
   border-inline-end: 0;
+  border-inline-start: 1px solid var(--line-strong);
   border-radius: 0;
   background: var(--surface-2);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, .55);
 }
 
 .detail-head {
@@ -1445,7 +1486,7 @@ p {
 }
 
 .evidence-status[data-state="reachable"] {
-  border-color: rgba(121, 242, 0, .32);
+  border-color: rgba(58, 109, 13, .55);
   color: var(--ink);
 }
 
@@ -1477,8 +1518,8 @@ p {
 }
 
 .evidence-status[data-state="broken"] {
-  border-color: rgba(242, 0, 0, .36);
-  color: var(--fringe-red);
+  border-color: rgba(108, 8, 13, .65);
+  color: var(--ink);
 }
 
 .evidence-status[data-state="broken"]::before {
@@ -1486,7 +1527,7 @@ p {
   background: var(--fringe-red);
 }
 
-/* 任务进行中：1px 方头进度线，不做转圈 */
+/* 任务进行中：1px 方头进度线，静态停在 38% 处，不做循环 */
 #jobstate[data-state="reachable"] {
   overflow: hidden;
   border-color: var(--line-strong);
@@ -1505,22 +1546,6 @@ p {
   block-size: 1px;
   inline-size: 38%;
   background: var(--ink-2);
-  animation: job-progress 1.6s var(--ease-settle) infinite;
-}
-
-@keyframes job-progress {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(300%); }
-}
-
-/* 数字落位：只淡入，不位移 */
-.metric-value.is-updating {
-  animation: num-settle var(--dur-num) var(--ease-settle) both;
-}
-
-@keyframes num-settle {
-  from { opacity: .35; }
-  to { opacity: 1; }
 }
 
 /* 表格里所有数字列右对齐，单位/标签小一号 */
@@ -1528,4 +1553,31 @@ p {
 .receipt-meta dd,
 .coverage-gap {
   font-variant-numeric: tabular-nums;
+}
+
+/* ── 翼根蓝标：每节的上沿左端先落 28px 蓝，其余整条留白 ────────────
+   读图第 1 条：形是「两条刃口 + 中间的空」，不是「盒子 + 边框」。 */
+.intake,
+.answer-card,
+.ledger,
+.coverage-section,
+.drift-section,
+.receipt {
+  position: relative;
+}
+
+.intake::before,
+.answer-card::before,
+.ledger::before,
+.coverage-section::before,
+.drift-section::before,
+.receipt::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 32px;
+  block-size: 1px;
+  background: var(--ink-blue);
+  pointer-events: none;
 }
