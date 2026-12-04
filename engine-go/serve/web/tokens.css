@@ -1,41 +1,59 @@
-/* 设计语言 v1.2 · diting 主题层
-   值与 products-design 下的设计语言 tokens.css 同源（见 DESIGN-LANGUAGE.md）：这里只把变量接进
-   本产品的既有主题层，不改结构、不复制新的一套。旧语义别名（--bg/--panel/--text…）保留给既有规则读。
-   品牌位只用产品字标（.brand-word），不引入任何外部图形标志。 */
+/* 视觉语言 v2 · diting 主题层
+   色值与构造规则全部取自 products-design/wing-language/logo-full.png，
+   读图结论见同目录 BRAND-LANGUAGE.md。这里不留设计说明，只留变量；
+   既有规则只认 --bg/--panel/--text 这批旧名，所以别名一律保留。 */
 
 :root {
   color-scheme: dark;
 
-  /* 蓝：只做焦点环/链接/短线，不铺大色块 */
-  --wing-blue: #0000f2;
-  --fringe-green: #79f200;
-  --fringe-red: #f20000;
+  /* ── 四支油墨 + 纸黑（原图实采样，3200×2000） ───────────────── */
+  --ink-blue: #0d00e6;   /* 标志本体；焦点、链接、翼根短线 */
+  --ink-green: #3a6d0d;  /* 套色内缘；成功/可达 */
+  --ink-red: #6c080d;    /* 套色外缘；失败/破损 */
+  --ink-ochre: #8b6a09;  /* 绿红网点重叠的副产物：只登记，不手写进样式 */
+  --paper: #0b0d12;      /* 纸，不是「深色背景」 */
 
-  --surface-0: #0b0d12;
-  --surface-1: #11141b;
-  --surface-2: #171b24;
-  --ink: #f2f2f2;
-  --ink-2: #a8b0be;
-  --ink-3: #6b7385;
-  --line: rgba(242, 242, 242, .12);
-  --line-strong: rgba(242, 242, 242, .28);
-  --line-faint: rgba(242, 242, 242, .07);
+  /* 旧名保留：既有规则与 go:embed 里的引用都按这三个读 */
+  --wing-blue: var(--ink-blue);
+  --fringe-green: var(--ink-green);
+  --fringe-red: var(--ink-red);
 
+  /* 面板 = 同一层纸；只有抽屉抬一档（它必须压在页面之上） */
+  --surface-0: var(--paper);
+  --surface-1: var(--paper);
+  --surface-2: #101319;
+
+  /* 三档文字。原图没有白色，纸上的字是「未着墨」的冷白 */
+  --ink: #edede8;
+  --ink-2: #a2a7ae;
+  --ink-3: #757c85;
+
+  /* 线：1px，方头。强线只比弱线亮，不粗 */
+  --line: rgba(237, 237, 232, .12);
+  --line-strong: rgba(237, 237, 232, .26);
+  --line-faint: rgba(237, 237, 232, .06);
+
+  /* 圆角：刀口不倒角。面板 4px 是上限 */
   --r-1: 2px;
-  --r-2: 6px;
-  --r-3: 10px;
+  --r-2: 4px;
+  --r-3: 4px;
+
   --gutter: 24px;
   --pad-tight: 16px;
   --pad: 20px;
   --row: 34px;
   --row-head: 28px;
 
+  /* 唯一的动：套版合上 */
   --ease-settle: cubic-bezier(.2, .8, .2, 1);
   --dur-settle: .6s;
-  --dur-num: .2s;
 
   --font-body: -apple-system, "Helvetica Neue", system-ui, "PingFang SC", sans-serif;
   --font-mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+
+  /* ── 刻线：网点场。1px 点 / 4×4 间距 ≈ 5% 着墨 ───────────────── */
+  --engrave-dot: radial-gradient(circle at 50% 50%, rgba(237, 237, 232, .30) 0 .5px, transparent .9px);
+  --engrave-size: 4px 4px;
 
   /* legacy semantic aliases — 既有规则只认这些名字 */
   --bg: var(--surface-0);
@@ -52,14 +70,14 @@
   --inverse-text: var(--surface-0);
 
   /* 彩色只服务两个语境：套色偏移、状态 */
-  --accent: var(--wing-blue);
-  --accent-fill: var(--wing-blue);
-  --accent-soft: rgba(0, 0, 242, .18);
-  --ok: var(--fringe-green);
-  --ok-soft: rgba(121, 242, 0, .10);
-  --bad: var(--fringe-red);
-  --bad-soft: rgba(242, 0, 0, .10);
-  /* 警告不用第三只颜色：靠形状 */
+  --accent: var(--ink-blue);
+  --accent-fill: var(--ink-blue);
+  --accent-soft: rgba(13, 0, 230, .16);
+  --ok: var(--ink-green);
+  --ok-soft: rgba(58, 109, 13, .16);
+  --bad: var(--ink-red);
+  --bad-soft: rgba(108, 8, 13, .18);
+  /* 警告不用第三只颜色：靠形状（虚线/缺口） */
   --warn: var(--ink-2);
   --warn-soft: transparent;
   --info: var(--ink-2);
@@ -67,7 +85,7 @@
   --unknown: var(--ink-3);
   --unknown-soft: transparent;
 
-  /* typography scale（沿用既有档位，字体取自设计语言） */
+  /* typography */
   --font-sans: var(--font-body);
   --font-display: var(--font-body);
   --text-xs: 0.6875rem;
@@ -77,10 +95,11 @@
   --text-xl: 1.375rem;
   --text-2xl: 1.75rem;
   --text-3xl: 2.25rem;
-  --text-display: clamp(1.75rem, 2.6vw, 2.375rem);
+  --text-display: clamp(1.625rem, 2.4vw, 2.125rem);
   --leading-tight: 1.1;
   --leading-body: 1.55;
   --leading-ui: 1.3;
+  --track-heading: .08em;  /* 标题与字标同一字距 */
 
   /* eight-point rhythm */
   --space-1: 4px;
@@ -94,24 +113,24 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  /* geometry：圆角只有三档 */
   --radius-sm: var(--r-1);
   --radius-md: var(--r-2);
   --radius-lg: var(--r-3);
   --radius-pill: var(--r-1);
   --control-min: 34px;
   --content-max: 1440px;
-  --detail-width: 420px;
+  --detail-width: 460px;
   --hairline: 1px;
 
-  /* motion：只有套色拉动与数字落位 */
+  /* motion：只留套色拉动；其余别名归零 = 不动 */
   --ease-out: var(--ease-settle);
-  --ease-in: cubic-bezier(.55, 0, 1, .45);
-  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  --ease-in: linear;
+  --ease-in-out: linear;
   --spring: var(--ease-settle);
-  --duration-fast: 120ms;
-  --duration-base: 200ms;
-  --duration-slow: 360ms;
+  --duration-fast: 0s;
+  --duration-base: 0s;
+  --duration-slow: 0s;
+  --dur-num: 0s;
 
   /* layering */
   --z-base: 0;
@@ -122,10 +141,10 @@
   --z-toast: 50;
 }
 
-/* 品牌位 = 产品字标 + 1px 套色微偏。
+/* 品牌位 = 产品字标 + 套色错位。
    <span class="brand-word" data-word="DITING">DITING</span>
-   绿偏 +1px、红偏 -1px，opacity .18、screen 混合：近黑底上不糊字，又能看出「没对准」。
-   悬停/聚焦把偏移拉到 2px（600ms 回位）——这是整套语言里唯一的「动」。 */
+   距离像图上一样对称（±1px），重量不对称：绿是一道利刃（.22），红是脏版（.13）。
+   活动态拉到 2px、600ms 回位 —— 全语言唯一的动。 */
 .brand-word {
   position: relative;
   display: inline-block;
@@ -141,18 +160,22 @@
   content: attr(data-word);
   position: absolute;
   inset: 0;
-  opacity: .18;
-  mix-blend-mode: screen;
   pointer-events: none;
+  mix-blend-mode: screen;
   translate: var(--brand-shift, 1px) 0;
   transition: translate var(--dur-settle) var(--ease-settle);
 }
-.brand-word::before { color: var(--fringe-green); }
-.brand-word::after { color: var(--fringe-red); translate: calc(-1 * var(--brand-shift, 1px)) 0; }
+.brand-word::before { color: var(--ink-green); opacity: .9; }
+.brand-word::after {
+  color: var(--ink-red);
+  opacity: .68;
+  translate: calc(-1 * var(--brand-shift, 1px)) 0;
+}
+/* 绿红在笔画上重叠的那几处自己混成赭黄，与图上同一机制 */
 .brand-word:hover,
 .brand-word:focus-visible { --brand-shift: 2px; }
 
-/* 字标下方 1px 短线，左端一处套色偏（可选，用于侧栏） */
+/* 字标下方 1px 短线：左端蓝，两端各带一处套色偏 */
 .brand-rule {
   position: relative;
   display: block;
@@ -164,11 +187,53 @@
   content: "";
   position: absolute;
   left: 0;
-  top: -1px;
+  top: 0;
   width: 28px;
   height: 1px;
-  background: var(--wing-blue);
-  box-shadow: 1px 0 0 rgba(121, 242, 0, .55), -1px 0 0 rgba(242, 0, 0, .55);
+  background: var(--ink-blue);
+  box-shadow: 1px 0 0 rgba(58, 109, 13, .70), -1px 0 0 rgba(108, 8, 13, .70);
+}
+/* 蓝标之后这条线散成点，再断掉：线不是「满格」的 */
+.brand-rule::after {
+  content: "";
+  position: absolute;
+  left: 34px;
+  top: 0;
+  width: 80px;
+  height: 1px;
+  background-image: radial-gradient(circle at 50% 50%, rgba(237, 237, 232, .55) 0 .5px, transparent .7px);
+  background-size: 3px 1px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 55%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 55%, transparent 100%);
+}
+
+/* ── 刻线工具：只给留白、空态、分隔。带 mask，密度沿方向衰减 ────── */
+.engrave {
+  position: relative;
+  isolation: isolate;
+}
+.engrave::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--engrave-dot);
+  background-size: var(--engrave-size);
+  -webkit-mask-image: linear-gradient(100deg, #000 0%, #000 40%, transparent 86%);
+  mask-image: linear-gradient(100deg, #000 0%, #000 40%, transparent 86%);
+  opacity: .5;
+  pointer-events: none;
+}
+/* 分隔用：接在 28px 蓝标后面的短刻线 */
+.engrave-tooth {
+  display: block;
+  inline-size: 72px;
+  block-size: 7px;
+  background-image: var(--engrave-dot);
+  background-size: var(--engrave-size);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 22%, transparent 100%);
+  opacity: .65;
 }
 
 .wordmark {
@@ -194,8 +259,10 @@
   font-size: 12px;
   line-height: 18px;
 }
-.chip--ok { color: var(--fringe-green); border-color: rgba(121, 242, 0, .32); }
-.chip--bad { color: var(--fringe-red); border-color: rgba(242, 0, 0, .36); }
+.chip--ok { color: var(--ink); border-color: var(--line-strong); }
+.chip--ok::before { content: ""; inline-size: 4px; block-size: 4px; background: var(--ink-green); }
+.chip--bad { color: var(--ink); border-color: var(--line-strong); }
+.chip--bad::before { content: ""; inline-size: 4px; block-size: 4px; background: var(--ink-red); }
 .chip--unknown { color: var(--ink-3); border-style: dashed; }
 .rule { height: 1px; background: var(--line); border: 0; }
 
@@ -203,7 +270,7 @@
 .evidence-shell {
   min-width: 0;
   color: var(--text);
-  background: var(--surface-0);
+  background: var(--paper);
   font-family: var(--font-body);
   line-height: var(--leading-body);
 }
@@ -211,8 +278,8 @@
 .evidence-panel {
   min-width: 0;
   border: var(--hairline) solid var(--line);
-  border-radius: var(--r-2);
-  background: var(--surface-1);
+  border-radius: var(--r-1);
+  background: transparent;
 }
 
 .evidence-button {
@@ -226,31 +293,31 @@
 }
 
 .evidence-button:hover {
-  border-color: var(--ink-3);
-  background: var(--surface-2);
+  border-color: var(--ink-2);
+  background: transparent;
 }
 
 .evidence-button:focus-visible,
 .evidence-link:focus-visible,
 .evidence-control:focus-visible {
-  outline: 1px solid var(--wing-blue);
-  outline-offset: 3px;
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .evidence-button[data-variant="primary"] {
   border-color: var(--ink);
-  color: var(--surface-0);
+  color: var(--paper);
   background: var(--ink);
 }
 
 .evidence-button[data-variant="primary"]:hover {
   border-color: var(--ink);
-  background: var(--ink-2);
+  background: var(--ink);
 }
 
 .evidence-button[data-variant="danger"] {
-  border-color: var(--bad);
-  color: var(--bad);
+  border-color: var(--ink-red);
+  color: var(--ink);
 }
 
 .evidence-mono {
@@ -266,7 +333,7 @@
 
 @media (max-width: 980px) {
   :root {
-    --detail-width: 340px;
+    --detail-width: 380px;
   }
 }
 
