@@ -7,8 +7,15 @@
 <meta name="description" content="谛听：以可追溯证据形成外部暴露面答复">
 <title>谛听 · 外部暴露面答复</title>
 <script>
-  // 单一高对比主题（设计裁剪第 6 条）：答复卡要能打印、能投屏，只维护一套色板。
-  document.documentElement.dataset.theme = 'dark';
+  // 首帧只允许两个主题；读取失败或取值非法时仍回落到深色。
+  (() => {
+    try {
+      const saved = localStorage.getItem('diting:theme');
+      document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+    } catch (_) {
+      document.documentElement.dataset.theme = 'dark';
+    }
+  })();
 </script>
 <link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/style.css">
@@ -36,6 +43,11 @@
         <span id="topmeta">正在读取进程内记录…</span>
         <span class="version stat" id="ver" hidden></span>
       </div>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">
+        <span class="theme-toggle-current" data-theme-label="dark">深色</span>
+        <span aria-hidden="true">/</span>
+        <span data-theme-label="light">浅色</span>
+      </button>
     </div>
   </header>
 
@@ -232,6 +244,7 @@
   </section>
 </aside>
 <script src="/coverage-view.js"></script>
+<script src="/theme.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -10,8 +10,20 @@
   --ink-blue: #0d00e6;   /* 标志本体；焦点、链接、翼根短线 */
   --ink-green: #3a6d0d;  /* 套色内缘；成功/可达 */
   --ink-red: #6c080d;    /* 套色外缘；失败/破损 */
-  --ink-ochre: #8b6a09;  /* 绿红网点重叠的副产物：只登记，不手写进样式 */
+  --ink-ochre: #8b6a09;  /* 套色重叠副产物；不在组件样式中手写 */
   --paper: #0b0d12;      /* 纸，不是「深色背景」 */
+  --brand-blend: screen;
+  --brand-green-opacity: .90;
+  --brand-red-opacity: .68;
+  --ok-line: rgba(58, 109, 13, .55);
+  --bad-line: rgba(108, 8, 13, .65);
+  --detail-scrim: rgba(11, 13, 18, .82);
+  --brand-rule-shadow: 1px 0 0 rgba(58, 109, 13, .70), -1px 0 0 rgba(108, 8, 13, .70);
+  --brand-rule-dot: radial-gradient(circle at 50% 50%, rgba(237, 237, 232, .55) 0 .5px, transparent .7px);
+  --brand-rule-mask: linear-gradient(90deg, #000 0, #000 55%, transparent 100%);
+  --engrave-mask: linear-gradient(100deg, #000 0%, #000 40%, transparent 86%);
+  --engrave-tooth-mask: linear-gradient(90deg, transparent 0, #000 22%, transparent 100%);
+  --mask-fade: linear-gradient(180deg, #000 0%, transparent 100%), linear-gradient(90deg, #000 0%, #000 55%, transparent 100%);
 
   /* 旧名保留：既有规则与 go:embed 里的引用都按这三个读 */
   --wing-blue: var(--ink-blue);
@@ -27,6 +39,7 @@
   --ink: #edede8;
   --ink-2: #a2a7ae;
   --ink-3: #757c85;
+  --ink-3-small: var(--ink-3);
 
   /* 线：1px，方头。强线只比弱线亮，不粗 */
   --line: rgba(237, 237, 232, .12);
@@ -141,6 +154,56 @@
   --z-toast: 50;
 }
 
+/* 纸本不是深色反相：同一套结构令牌只换材料、墨色和叠印方式。 */
+[data-theme="light"] {
+  color-scheme: light;
+  --ink-blue: #1e05e6;
+  --paper: #f6f4ef;
+  --surface-0: var(--paper);
+  --surface-1: var(--paper);
+  --surface-2: #fbfaf7;
+  --ink: #12141a;
+  --ink-2: #4a4f58;
+  --ink-3: #6d737c;
+  /* The §10 nominal tertiary ink is 4.348:1; reserve this darker role for ≤10px text. */
+  --ink-3-small: #697079;
+  --line: rgba(18, 20, 26, .16);
+  --line-strong: rgba(18, 20, 26, .32);
+  --line-faint: rgba(18, 20, 26, .08);
+  --brand-blend: multiply;
+  --brand-green-opacity: .22;
+  --brand-red-opacity: .22;
+  --ok-line: rgba(58, 109, 13, .68);
+  --bad-line: rgba(108, 8, 13, .68);
+  --detail-scrim: rgba(18, 20, 26, .32);
+  --brand-rule-shadow: none;
+  /* Paper texture is discrete SVG ink, not a CSS gradient: one 1×1 mark per 4×4 tile = 6.25% geometric coverage. */
+  --brand-rule-dot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='3' height='1' viewBox='0 0 3 1'%3E%3Cpath d='M1.5 0v1' stroke='%2312141a' stroke-opacity='.30'/%3E%3C/svg%3E");
+  --engrave-dot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' viewBox='0 0 4 4'%3E%3Crect width='1' height='1' fill='%2312141a' fill-opacity='.08'/%3E%3C/svg%3E");
+  /* Four discrete alpha bands stand in for a paper fade; no gradient is painted. */
+  --brand-rule-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='1' viewBox='0 0 128 1'%3E%3Crect width='70' height='1' fill='white'/%3E%3Crect x='70' width='22' height='1' fill='white' fill-opacity='.70'/%3E%3Crect x='92' width='18' height='1' fill='white' fill-opacity='.40'/%3E%3Crect x='110' width='18' height='1' fill='white' fill-opacity='.12'/%3E%3C/svg%3E");
+  --engrave-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='64' viewBox='0 0 128 64'%3E%3Crect width='128' height='16' fill='white'/%3E%3Crect y='16' width='128' height='16' fill='white' fill-opacity='.72'/%3E%3Crect y='32' width='128' height='16' fill='white' fill-opacity='.40'/%3E%3Crect y='48' width='128' height='16' fill='white' fill-opacity='.12'/%3E%3C/svg%3E");
+  --engrave-tooth-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='7' viewBox='0 0 72 7'%3E%3Crect x='16' width='24' height='7' fill='white' fill-opacity='.18'/%3E%3Crect x='40' width='16' height='7' fill='white' fill-opacity='.72'/%3E%3Crect x='56' width='8' height='7' fill='white' fill-opacity='.32'/%3E%3C/svg%3E");
+  --mask-fade: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='64' viewBox='0 0 128 64'%3E%3Crect width='128' height='16' fill='white' fill-opacity='.75'/%3E%3Crect y='16' width='128' height='16' fill='white' fill-opacity='.50'/%3E%3Crect y='32' width='128' height='16' fill='white' fill-opacity='.28'/%3E%3Crect y='48' width='128' height='16' fill='white' fill-opacity='.08'/%3E%3C/svg%3E");
+  --bg: var(--surface-0);
+  --bg-subtle: var(--surface-1);
+  --panel: var(--surface-1);
+  --panel-elevated: var(--surface-2);
+  --panel-glass: var(--surface-1);
+  --text: var(--ink);
+  --text-strong: var(--ink);
+  --muted: var(--ink-2);
+  --faint: var(--ink-3);
+  --inverse-text: var(--surface-0);
+  --accent: var(--ink-blue);
+  --accent-fill: var(--ink-blue);
+  --accent-soft: rgba(30, 5, 230, .16);
+  --ok: var(--ink-green);
+  --ok-soft: rgba(58, 109, 13, .16);
+  --bad: var(--ink-red);
+  --bad-soft: rgba(108, 8, 13, .18);
+}
+
 /* 品牌位 = 产品字标 + 套色错位。
    <span class="brand-word" data-word="DITING">DITING</span>
    距离像图上一样对称（±1px），重量不对称：绿是一道利刃（.22），红是脏版（.13）。
@@ -161,14 +224,14 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  mix-blend-mode: screen;
+  mix-blend-mode: var(--brand-blend);
   translate: var(--brand-shift, 1px) 0;
   transition: translate var(--dur-settle) var(--ease-settle);
 }
-.brand-word::before { color: var(--ink-green); opacity: .9; }
+.brand-word::before { color: var(--ink-green); opacity: var(--brand-green-opacity); }
 .brand-word::after {
   color: var(--ink-red);
-  opacity: .68;
+  opacity: var(--brand-red-opacity);
   translate: calc(-1 * var(--brand-shift, 1px)) 0;
 }
 /* 绿红在笔画上重叠的那几处自己混成赭黄，与图上同一机制 */
@@ -191,20 +254,20 @@
   width: 28px;
   height: 1px;
   background: var(--ink-blue);
-  box-shadow: 1px 0 0 rgba(58, 109, 13, .70), -1px 0 0 rgba(108, 8, 13, .70);
+  box-shadow: var(--brand-rule-shadow);
 }
 /* 蓝标之后这条线散成点，再断掉：线不是「满格」的 */
 .brand-rule::after {
-  content: "";
-  position: absolute;
-  left: 34px;
-  top: 0;
-  width: 80px;
-  height: 1px;
-  background-image: radial-gradient(circle at 50% 50%, rgba(237, 237, 232, .55) 0 .5px, transparent .7px);
-  background-size: 3px 1px;
-  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 55%, transparent 100%);
-  mask-image: linear-gradient(90deg, #000 0, #000 55%, transparent 100%);
+content: "";
+position: absolute;
+left: 34px;
+top: 0;
+width: 80px;
+height: 1px;
+background-image: var(--brand-rule-dot);
+background-size: 3px 1px;
+-webkit-mask-image: var(--brand-rule-mask);
+mask-image: var(--brand-rule-mask);
 }
 
 /* ── 刻线工具：只给留白、空态、分隔。带 mask，密度沿方向衰减 ────── */
@@ -219,8 +282,8 @@
   z-index: -1;
   background-image: var(--engrave-dot);
   background-size: var(--engrave-size);
-  -webkit-mask-image: linear-gradient(100deg, #000 0%, #000 40%, transparent 86%);
-  mask-image: linear-gradient(100deg, #000 0%, #000 40%, transparent 86%);
+  -webkit-mask-image: var(--engrave-mask);
+  mask-image: var(--engrave-mask);
   opacity: .5;
   pointer-events: none;
 }
@@ -231,8 +294,8 @@
   block-size: 7px;
   background-image: var(--engrave-dot);
   background-size: var(--engrave-size);
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 22%, transparent 100%);
+  -webkit-mask-image: var(--engrave-tooth-mask);
+  mask-image: var(--engrave-tooth-mask);
   opacity: .65;
 }
 

@@ -1161,9 +1161,6 @@
     window.open(`/api/jobs/${encodeURIComponent(state.current.id)}/report.md`, '_blank', 'noopener');
   });
 
-  // 单一高对比主题：答复卡要可打印、可投屏，多一套主题就多一套对比度要验。
-  // 设计裁剪第 6 条（砍主题切换与装饰性仪表盘）——不要把这个开关加回来。
-  document.documentElement.dataset.theme = 'dark';
   window.addEventListener('beforeunload', closeEvents);
   boot();
 })();
