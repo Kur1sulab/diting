@@ -161,6 +161,9 @@ func TestHandlers(t *testing.T) {
 	if env["name"] != "diting" {
 		t.Errorf("env.name = %v", env["name"])
 	}
+	if env["product"] != "jianwei" || env["display_name"] != "见微" {
+		t.Errorf("env 展示身份 = product:%v display_name:%v，期望 jianwei / 见微", env["product"], env["display_name"])
+	}
 
 	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8788/api/jobs", strings.NewReader(`{"target":""}`))
@@ -178,7 +181,7 @@ func TestHandlers(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "谛听") {
+	if rec.Code != 200 || (!strings.Contains(rec.Body.String(), "JIANWEI") && !strings.Contains(rec.Body.String(), "见微")) {
 		t.Errorf("首页异常: %d", rec.Code)
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {

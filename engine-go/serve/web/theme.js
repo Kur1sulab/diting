@@ -1,16 +1,34 @@
-/* Diting's two-state paper/screen theme. The inline head script handles the
- * first paint; this module wires the control and print temporarily uses paper. */
+/* Jianwei theme controller. The inline head script paints the first frame;
+ * this module wires the visible switch, migrates the legacy theme key once,
+ * and keeps print on the light surface without overwriting the screen pref. */
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'diting:theme';
+  const STORAGE_KEY = 'jianwei:theme';
+  const MIGRATION_KEY = 'jianwei:theme.v2';
+  const LEGACY_KEY = 'diting:theme';
   const THEMES = new Set(['dark', 'light']);
   const root = document.documentElement;
   let screenTheme = null;
 
+  function store() {
+    try { return window.localStorage; } catch (_) { return null; }
+  }
+
+  function migrate(storage) {
+    if (storage.getItem(MIGRATION_KEY) === '1') return;
+    const legacy = storage.getItem(LEGACY_KEY);
+    if (legacy === 'light' || legacy === 'dark') storage.setItem(STORAGE_KEY, legacy);
+    storage.setItem(MIGRATION_KEY, '1');
+    if (legacy !== null) storage.removeItem(LEGACY_KEY);
+  }
+
   function storedTheme() {
+    const storage = store();
+    if (!storage) return 'dark';
     try {
-      const value = window.localStorage.getItem(STORAGE_KEY);
+      migrate(storage);
+      const value = storage.getItem(STORAGE_KEY);
       return THEMES.has(value) ? value : 'dark';
     } catch (_) {
       return 'dark';
@@ -18,7 +36,9 @@
   }
 
   function saveTheme(theme) {
-    try { window.localStorage.setItem(STORAGE_KEY, theme); } catch (_) { /* private mode */ }
+    const storage = store();
+    if (!storage) return;
+    try { storage.setItem(STORAGE_KEY, theme); } catch (_) { /* private mode */ }
   }
 
   function updateToggle(theme) {
@@ -26,8 +46,7 @@
     if (!toggle) return;
     toggle.dataset.theme = theme;
     toggle.setAttribute('aria-pressed', String(theme === 'light'));
-    const label = '浅色主题';
-    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('aria-label', '浅色主题');
     toggle.title = theme === 'light' ? '当前为浅色主题，点击切换到深色' : '当前为深色主题，点击切换到浅色';
   }
 
@@ -56,8 +75,10 @@
     setupToggle();
   }
 
+  // Printing always renders the light surface on white paper; the screen
+  // preference stays untouched and is restored after the print dialog.
   window.addEventListener('beforeprint', () => {
-    screenTheme = root.dataset.theme;
+    screenTheme = root.dataset.theme === 'light' ? 'light' : 'dark';
     applyTheme('light');
   });
   window.addEventListener('afterprint', () => {

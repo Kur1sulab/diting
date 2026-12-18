@@ -153,6 +153,7 @@ func buildMux(srv *Server) http.Handler {
 	mux.HandleFunc("POST /api/jobs/{id}/stop", srv.hStop)
 	mux.HandleFunc("GET /api/jobs/{id}/events", srv.hEvents)
 	mux.HandleFunc("GET /api/coverage", srv.handleCoverage)
+	mux.HandleFunc("GET /api/timeline", srv.hTimeline)
 	mux.HandleFunc("POST /api/ai/analyze", srv.hAnalyze)
 	mux.HandleFunc("POST /api/ai/ask", srv.hAsk)
 	mux.HandleFunc("GET /api/jobs/{id}/report.md", srv.hReport)
@@ -365,10 +366,12 @@ func (s *Server) verifyCall(ctx context.Context, out string, workers int) []subd
 
 func (s *Server) hEnv(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
-		"name":     "diting",
-		"version":  cli.Version,
-		"go":       runtime.Version(),
-		"platform": runtime.GOOS + "/" + runtime.GOARCH,
+		"name":         "diting",
+		"product":      TimelineProduct,
+		"display_name": TimelineDisplayName,
+		"version":      cli.Version,
+		"go":           runtime.Version(),
+		"platform":     runtime.GOOS + "/" + runtime.GOARCH,
 		"ai": map[string]any{
 			"ready": s.ai.Ready, "model": s.ai.Model, "base": s.ai.Base, "note": s.ai.Note,
 		},

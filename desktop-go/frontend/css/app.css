@@ -1,80 +1,65 @@
-/* ============================================================
-   信息收集工具 · diting 桌面端 —「石板声呐 Slate Sonar」
-   视觉体系 r3 终稿：深蓝石板控制室 + 单一青鹤强调 + 圆形声呐 LED
-   + 等宽数据列 + 斑马纹数据行 + 应用内确认面板。
-   体系论证、类名契约、硬边界与验收门禁见 DESIGN.md 终稿。
-   ------------------------------------------------------------
-   纪律：
-   · 颜色一律 var() 引 tokens.css，本文件零裸色值（门禁 grep 零命中）。
-   · 零外链：无网络字体、无 url() 资源；图标为 index.html 内
-     手写线条 SVG（八条硬参数见 DESIGN.md）。
-   · 动效仅 opacity/transform 两个通道；持续动画全站仅 LED 呼吸
-     一种；进场 ≤180ms、位移 ≤6px；颜色/边框/填充一律即时切换
-     禁补间；prefers-reduced-motion 下全部压至 0.01ms（文件末尾
-     兜底块，不可移除）。
-   · 类名契约：BEM-lite 单层 + data 属性状态；新增组件先在
-     DESIGN.md「类名契约」登记再进本文件。
-   ============================================================ */
-
-@import url("tokens.css");
-
-/* ============ 基底 ============ */
+/* Jianwei desktop WebView — Apple Glass component layer.
+   Colors and geometry come from css/tokens.css; this file uses var() only.
+   Fixed 16px desktop density, translucent glass panels with blur(20px),
+   pure background, no gradients, no glow shadows, no external assets. */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body { height: 100%; }
 
+html { background: var(--glass-bg); }
+
 body {
-  font-family: var(--font-ui);
-  font-size: var(--fs-13);
-  line-height: var(--lh-body);
-  color: var(--tx-1);
-  background: var(--s0);
+  background: var(--glass-bg);
+  color: var(--glass-text);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-body);
   -webkit-font-smoothing: antialiased;
 }
 
 .hidden { display: none !important; }
 
-/* JS 动态态：警示文字（field-hint 目标未填/格式提示等） */
-.warn { color: var(--warn); }
+/* JS dynamic warning copy (target hints, module kind hints). */
+.warn { color: var(--glass-warn); }
 
-/* 全局键盘焦点环：2px 品牌青，即时显隐不补间 */
 :focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--glass-accent);
   outline-offset: 2px;
 }
 
-/* 细滚动条：与骨架同族的稳定轨道 */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: var(--ln-2);
-  border-radius: var(--r-full);
+  background: var(--glass-line-strong);
+  border-radius: var(--glass-radius-tag);
   border: 2px solid transparent;
   background-clip: content-box;
 }
-::-webkit-scrollbar-thumb:hover { background-color: var(--ln-3); }
+::-webkit-scrollbar-thumb:hover { background-color: var(--glass-muted); }
 ::-webkit-scrollbar-corner { background: transparent; }
 
 kbd {
   font-family: var(--font-mono);
-  font-size: var(--fs-11);
-  color: var(--tx-3);
-  border: 1px solid var(--ln-2);
-  border-radius: var(--r-1);
-  padding: 0 var(--sp-1);
-  background: var(--s1);
+  font-size: var(--text-xs);
+  color: var(--glass-faint);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--glass-radius-tag);
+  padding: 0 var(--space-1);
+  background: transparent;
 }
 
-a { color: var(--acc-hi); text-decoration: none; }
-a:hover { text-decoration: underline; }
+a { color: var(--glass-accent); text-decoration: none; }
+a:hover { color: var(--glass-accent-hover); text-decoration: underline; }
 
-/* ============ 布局骨架 ============ */
+/* ============ Layout ============ */
 
 .app {
   display: grid;
   grid-template-columns: var(--w-side) 1fr;
   height: 100vh;
+  background: var(--glass-bg);
 }
 
 .main {
@@ -83,265 +68,292 @@ a:hover { text-decoration: underline; }
   min-width: 0;
 }
 
-/* 主区地板：24px 点阵坐标纹理，面板浮于其上 */
 .content {
   flex: 1;
   overflow-y: auto;
-  padding: var(--sp-5) var(--pad-x) var(--sp-6);
-  background-image: var(--dot-grid);
-  background-size: var(--dot-grid-size);
+  padding: var(--gutter);
+  background: var(--glass-bg);
 }
 
 .view { max-width: var(--view-max); }
-.view > .panel + .panel { margin-top: var(--sp-4); }
+.view > .panel + .panel { margin-top: var(--pad); }
 
-/* ============ 壳层：侧栏 ============ */
+/* ============ Sidebar ============ */
 
 .sidebar {
   display: flex;
   flex-direction: column;
-  background: var(--s1);
-  border-right: 1px solid var(--ln-1);
-  padding: 18px var(--sp-3) 14px;
   min-height: 0;
+  padding: var(--pad) var(--space-3) var(--space-3);
+  background: var(--glass-panel);
+  border-right: 1px solid var(--glass-line);
+  box-shadow: inset -1px 0 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 2px var(--sp-2) var(--sp-4);
-}
-
-/* 品牌标：30px 线条 SVG（stroke 1.6，中心点唯一 fill 例外） */
-.brand-mark {
-  width: 30px; height: 30px;
-  color: var(--acc);
-  flex: none;
+  padding: 4px var(--space-2) var(--pad);
 }
 
 .brand-text { min-width: 0; }
 
 .brand-name {
-  font-size: var(--fs-15);
-  font-weight: 600;
-  letter-spacing: .5px;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
+.brand-name .brand-word { font-size: var(--text-lg); }
+
 .brand-sub {
-  font-size: var(--fs-11);
-  font-family: var(--font-mono);
-  color: var(--tx-3);
+  margin-top: 5px;
+  font-size: var(--text-xs);
+  color: var(--glass-faint);
+  letter-spacing: .02em;
 }
 
 .side-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: var(--sp-1);
+  margin-top: var(--space-1);
 }
 
-/* 导航图标：17px 渲染、stroke 1.8（index.html 内联 SVG 参数） */
 .nav-item {
   position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 10px;
-  border-radius: var(--r-2);
-  color: var(--tx-2);
-  font-size: var(--fs-13);
+  min-height: var(--control-min);
+  padding: 8px 10px;
+  border-radius: var(--glass-radius-control);
+  color: var(--glass-muted);
+  font-size: var(--text-sm);
 }
 
 .nav-item svg { width: 17px; height: 17px; flex: none; }
 .nav-item span { flex: 1; }
-.nav-item:hover { color: var(--tx-1); background: var(--s2); text-decoration: none; }
-
-/* active 态由 js classList.toggle("active") 驱动 */
-.nav-item.active {
-  color: var(--tx-1);
-  background: var(--acc-bg);
+.nav-item kbd { margin-left: auto; }
+.nav-item:hover {
+  color: var(--glass-text);
+  background: var(--glass-highlight);
+  text-decoration: none;
 }
 
-/* 激活轨：左缘 3px 品牌青，声呐定位标记 */
+/* active state is toggled by app.js via classList.toggle("active") */
+.nav-item.active {
+  color: var(--glass-text);
+  background: var(--glass-accent-soft);
+}
+
 .nav-item.active::before {
   content: "";
   position: absolute;
-  left: -12px; top: 8px; bottom: 8px;
-  width: 3px;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
   border-radius: 2px;
-  background: var(--acc);
+  background: var(--glass-accent);
 }
 
-.nav-item.active svg { color: var(--acc-hi); }
-.nav-item.active kbd { color: var(--tx-2); border-color: var(--acc-lo); }
+.nav-item.active svg { color: var(--glass-accent); }
+.nav-item.active kbd { color: var(--glass-muted); border-color: var(--glass-line-strong); }
 
 .side-foot {
   margin-top: auto;
-  padding: var(--sp-3) var(--sp-2) 0;
-  border-top: 1px solid var(--ln-1);
+  padding: var(--space-3) var(--space-2) 0;
+  border-top: 1px solid var(--glass-line-faint);
 }
 
 .backend-status {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-12);
-  color: var(--tx-2);
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--glass-muted);
 }
 
-/* 圆形声呐 LED：本体系的状态识别符号，一律圆形禁方形。
-   三态由 js 拼 class（offline/online/checking）；LED 底均为
-   s1 侧栏，待命灰 idle 对 s1 过 3:1 非文字门槛，对 s3 井底
-   仅 2.92:1——禁放交互井底（DESIGN.md 硬边界）。 */
+/* Status dots: circular, never square; three states are class-driven. */
 .dot {
-  width: 8px; height: 8px;
-  border-radius: var(--r-full);
-  background: var(--idle);
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--glass-faint);
   flex: none;
 }
-.dot.online   { background: var(--ok); }
-.dot.offline  { background: var(--err); }
-.dot.checking { background: var(--warn); }
+.dot.online   { background: var(--glass-ok); }
+.dot.offline  { background: var(--glass-danger); }
+.dot.checking { background: var(--glass-warn); }
 
 .side-note {
-  margin-top: var(--sp-2);
-  font-size: var(--fs-11);
-  color: var(--tx-3);
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--glass-faint);
 }
 
-/* ============ 壳层：顶栏 ============ */
+/* ============ Topbar ============ */
 
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-4);
+  gap: var(--space-4);
   height: var(--h-topbar);
-  padding: 0 var(--pad-x);
-  border-bottom: 1px solid var(--ln-1);
-  background: var(--s1);
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--glass-line);
+  background: var(--glass-panel);
   flex: none;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
 }
 
-/* 页题：切页焦点锚点（#viewTitle tabindex=-1 由结构线落地，
-   编程聚焦后落在本全局 :focus-visible 环上） */
 .view-title {
-  font-size: var(--fs-15);
+  font-size: var(--text-lg);
   font-weight: 600;
-  letter-spacing: .3px;
+  letter-spacing: 0;
+  color: var(--glass-text);
 }
 
-.topbar-side { display: flex; align-items: center; gap: var(--sp-3); }
+.topbar-side { display: flex; align-items: center; gap: var(--space-3); }
 
-.esc-hint { font-size: var(--fs-12); color: var(--tx-2); }
+.esc-hint { font-size: var(--text-xs); color: var(--glass-muted); }
 
-/* 离线横幅：warn 族三档（字/底/边）；「立即重试」复用 .btn */
+/* Theme switch: two states, 1px border, no fill; current state is confirmed
+   by label weight and ink. Mirrors the shared Jianwei theme contract. */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-min);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--glass-line-strong);
+  border-radius: var(--glass-radius-control);
+  color: var(--glass-faint);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 1;
+  letter-spacing: .02em;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  border-color: var(--glass-line-strong);
+  color: var(--glass-text);
+  background: var(--glass-highlight);
+}
+
+.theme-toggle [data-theme-label] { color: var(--glass-faint); }
+
+.theme-toggle[data-theme="dark"] [data-theme-label="dark"],
+.theme-toggle[data-theme="light"] [data-theme-label="light"] {
+  color: var(--glass-text);
+  font-weight: 700;
+}
+
+/* Offline banner: warning text on a glass strip, 1px bottom rule. */
 .offline-banner {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-3);
-  padding: var(--sp-2) var(--pad-x);
-  font-size: var(--fs-13);
-  color: var(--warn);
-  background: var(--warn-bg);
-  border-bottom: 1px solid var(--warn-lo);
+  gap: var(--space-2) var(--space-3);
+  padding: 10px var(--gutter);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--glass-warn);
+  background: var(--glass-panel);
+  border-bottom: 1px solid var(--glass-line-strong);
   flex: none;
 }
 
-/* ============ 面板 ============ */
+/* ============ Glass panels ============ */
 
 .panel {
-  background: var(--s2);
-  border: 1px solid var(--ln-1);
-  border-radius: var(--r-3);
-  padding: var(--sp-4) 18px;
-  box-shadow: var(--sh-1);
+  background: var(--glass-panel);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--glass-radius-panel);
+  padding: var(--pad);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
 }
 
 .panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-3);
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
-/* 刻度记号：面板头前 14×2px 青色横刻度（本体系签名元素） */
 .panel-title {
-  font-size: var(--fs-13);
+  font-size: var(--text-md);
   font-weight: 600;
-  color: var(--tx-2);
-  letter-spacing: .4px;
+  color: var(--glass-text);
+  letter-spacing: 0;
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-2);
-}
-.panel-title::before {
-  content: "";
-  width: 14px; height: 2px;
-  background: var(--acc);
-  flex: none;
+  gap: var(--space-2);
 }
 
-.panel-actions { display: flex; gap: var(--sp-2); align-items: center; }
-
-/* 面板头右侧的状态筛选 select（复用 .input）与任务选择器
-   不需要全宽：在 actions 行内收缩为内容宽 */
+.panel-actions { display: flex; gap: var(--space-2); align-items: center; }
 .panel-actions .input { width: auto; }
 
 .panel-foot {
-  margin-top: var(--sp-3);
-  font-size: var(--fs-12);
-  color: var(--tx-3);
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--glass-faint);
 }
 
-/* ============ 数据表（秩序感核心：斑马纹 / 等宽数据列 / 悬停内轨） ============ */
+/* ============ Data tables ============ */
 
 .table-wrap { overflow-x: auto; }
 
 table.data {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--fs-13);
+  font-size: var(--text-sm);
 }
 
-/* 表头 11px + 0.06em 字距 + tx-2（7.1:1，不用弱注档） */
+table.data caption {
+  caption-side: top;
+  text-align: left;
+  padding: 0 10px 6px;
+  font-size: var(--text-xs);
+  color: var(--glass-faint);
+}
+
 table.data th {
   text-align: left;
-  font-weight: 500;
-  color: var(--tx-2);
-  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--glass-muted);
+  font-size: var(--text-xs);
   letter-spacing: .06em;
-  padding: var(--sp-1) 10px 6px;
-  border-bottom: 1px solid var(--ln-2);
+  padding: var(--space-1) 10px 6px;
+  border-bottom: 1px solid var(--glass-line-strong);
   white-space: nowrap;
 }
 
-/* 唯一密度档：行高 ≈34px（上下 7px + 13px 基准） */
+/* Desktop density row: 7px top/bottom + 14px text at 1.35 ≈ 34px. */
 table.data td {
   padding: 7px 10px;
-  border-bottom: 1px solid var(--ln-1);
+  border-bottom: 1px solid var(--glass-line-faint);
   vertical-align: middle;
+  line-height: var(--leading-ui);
 }
 
-/* 斑马纹：偶数行沉半档，表头行不参与 */
-table.data tbody tr:nth-child(even) td { background: var(--zebra); }
-
-/* 行悬停：抬到交互井 + 左缘 2px 青色内轨（box-shadow 即时切换，不补间） */
-table.data tbody tr:hover td { background: var(--s3); }
-table.data tbody tr:hover td:first-child {
-  box-shadow: inset 2px 0 0 var(--acc-lo);
-}
-
+table.data tbody tr:hover td { background: var(--glass-highlight); }
 table.data tbody tr:last-child td { border-bottom: none; }
 
-/* 等宽数据列：ID / 目标 / URL / 耗时 / 大小 / 时间戳 / 日志一律
-   等宽 + tabular-nums；800ms 轮询刷新列位不跳靠的就是它 */
-td.mono, .mono {
+td.mono {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -353,326 +365,329 @@ td.num {
 }
 
 .empty-hint {
-  padding: 28px var(--sp-3);
+  padding: var(--space-5) var(--space-3);
   text-align: center;
-  color: var(--tx-3);
-  font-size: var(--fs-13);
+  color: var(--glass-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
 }
 
 .empty-hint .btn { margin-top: 10px; }
 .empty-hint .btn + .btn { margin-left: 6px; }
 
-/* 长目标/长路径/长 URL 在数据列内折行（溢出防线） */
 table.data td.mono { overflow-wrap: anywhere; }
 
-/* ============ ① 任务列表：统计卡行（数字全部由列表现算） ============ */
+/* ============ Task list stat cards ============ */
 
 .stat-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-4);
+  gap: var(--space-3);
+  margin-bottom: var(--pad);
 }
 
 .stat-card {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  background: var(--s2);
-  border: 1px solid var(--ln-1);
-  border-radius: var(--r-3);
-  padding: var(--sp-3) var(--sp-4);
-  box-shadow: var(--sh-1);
+  gap: var(--space-3);
+  background: var(--glass-panel);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--glass-radius-panel);
+  padding: var(--space-3) var(--space-4);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
 }
 
 .stat-card .dot { width: 10px; height: 10px; }
-.stat-card[data-k="total"]   .dot { background: var(--idle); }
-.stat-card[data-k="running"] .dot { background: var(--acc); }
-.stat-card[data-k="done"]    .dot { background: var(--ok); }
-.stat-card[data-k="fail"]    .dot { background: var(--err); }
+.stat-card[data-k="total"]   .dot { background: var(--glass-faint); }
+.stat-card[data-k="running"] .dot { background: var(--glass-accent); }
+.stat-card[data-k="done"]    .dot { background: var(--glass-ok); }
+.stat-card[data-k="fail"]    .dot { background: var(--glass-danger); }
 
-/* 运行中 > 0 时 LED 呼吸（opacity 通道，全站唯一持续动画） */
 .stat-card .dot.live { animation: breathe var(--dur-breathe) ease-in-out infinite; }
 
 .stat-num {
   font-family: var(--font-mono);
-  font-size: var(--fs-15);
+  font-size: var(--text-xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--tx-1);
-  line-height: var(--lh-tight);
+  color: var(--glass-text);
+  line-height: var(--leading-tight);
 }
-
-.stat-card[data-k="running"] .stat-num { color: var(--acc-hi); }
-.stat-card[data-k="done"]    .stat-num { color: var(--ok); }
-.stat-card[data-k="fail"]    .stat-num { color: var(--err); }
 
 .stat-label {
-  font-size: var(--fs-11);
+  font-size: var(--text-xs);
   letter-spacing: .06em;
-  color: var(--tx-2);
+  color: var(--glass-muted);
 }
 
-/* 离线回落：错态时统计卡灰显（行内叠 opacity，不换色值），
-   配合「数据为离线前旧值」文案由行为线加/摘 data-stale */
+/* Offline fallback: dim stale cards without changing color values. */
 .stat-card[data-stale="true"] { opacity: .55; }
 
-/* ============ 分页器（任务列表 / 详情进度 / 产物 / 证据包共用；
-   PAGE=50，页码跨轮询保持是行为线职责） ============ */
+/* ============ Pager ============ */
 
 .pager {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  margin-top: var(--sp-3);
+  gap: var(--space-3);
+  margin-top: var(--space-3);
 }
 
 .pager:empty { display: none; }
 
 .pager-info {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
-  color: var(--tx-3);
+  color: var(--glass-faint);
 }
 
-/* ============ 状态徽标（.chip[data-s] 五态着色契约——
-   新增状态先加 data-s 值再进 CSS） ============ */
+/* ============ Status chips ============ */
 
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--fs-12);
-  line-height: var(--lh-tight);
-  padding: 2px 9px;
-  border-radius: var(--r-full);
-  border: 1px solid var(--ln-2);
-  color: var(--tx-2);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  padding: 2px 8px;
+  border-radius: var(--glass-radius-tag);
+  border: 1px solid var(--glass-line);
+  color: var(--glass-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .chip .dot { width: 7px; height: 7px; }
 
-/* created=待开始：idle-bg 淡底 + 待命灰点（idle LED 只对 s2/idle-bg
-   过 3:1，禁放 s3 井底——DESIGN.md 硬边界） */
-.chip[data-s="created"]  { color: var(--tx-2); background: var(--idle-bg); }
-.chip[data-s="created"] .dot { background: var(--idle); }
+.chip[data-s="created"] { color: var(--glass-muted); }
+.chip[data-s="created"] .dot { background: var(--glass-faint); }
 
-/* running=运行中：亮青字 + LED 呼吸（唯一带动画的状态） */
-.chip[data-s="running"]  { color: var(--acc-hi); border-color: var(--acc-lo); }
+.chip[data-s="running"] {
+  color: var(--glass-text);
+  border-color: var(--glass-accent-soft);
+}
 .chip[data-s="running"] .dot {
-  background: var(--acc);
+  background: var(--glass-accent);
   animation: breathe var(--dur-breathe) ease-in-out infinite;
 }
 
-.chip[data-s="done"]     { color: var(--ok); border-color: var(--ok-lo); }
-.chip[data-s="done"] .dot { background: var(--ok); }
+.chip[data-s="done"] .dot { background: var(--glass-ok); }
+.chip[data-s="fail"] { color: var(--glass-danger); border-color: var(--glass-danger-line); }
+.chip[data-s="fail"] .dot { background: var(--glass-danger); }
+.chip[data-s="stopped"] { color: var(--glass-warn); }
+.chip[data-s="stopped"] .dot { background: var(--glass-warn); }
 
-.chip[data-s="fail"]     { color: var(--err); border-color: var(--err-lo); }
-.chip[data-s="fail"] .dot { background: var(--err); }
+/* ============ Settings env check chips ============ */
 
-.chip[data-s="stopped"]  { color: var(--warn); border-color: var(--warn-lo); }
-.chip[data-s="stopped"] .dot { background: var(--warn); }
+.chip-lv-ok   { color: var(--glass-ok); border-color: var(--glass-ok-line); }
+.chip-lv-bad  { color: var(--glass-danger); border-color: var(--glass-danger-line); }
+.chip-lv-warn { color: var(--glass-warn); }
+.chip-lv-ok .dot   { background: var(--glass-ok); }
+.chip-lv-bad .dot  { background: var(--glass-danger); }
+.chip-lv-warn .dot { background: var(--glass-warn); }
 
-/* data-s 未匹配（未知状态）时命中 .chip 基类：中性描边 + tx-2，
-   即兜底态；新增状态先加 data-s 值再进本段。 */
-
-/* ============ ⑤ 设置页：环境自检旗标 ============ */
-
-.chip-lv-ok   { color: var(--ok); }
-.chip-lv-bad  { color: var(--err); }
-.chip-lv-warn { color: var(--warn); }
-.chip-lv-ok .dot   { background: var(--ok); }
-.chip-lv-bad .dot  { background: var(--err); }
-.chip-lv-warn .dot { background: var(--warn); }
-
-/* 表格单元格内相邻按钮的间距（任务列表"查看/停止/重开/删除/证据包"） */
 .data td .btn + .btn { margin-left: 6px; }
 
-/* LED 呼吸：仅 opacity 通道，1.6s，运行态专属 */
 @keyframes breathe {
   0%, 100% { opacity: 1; }
   50% { opacity: .3; }
 }
 
-/* ============ 按钮 ============ */
+/* ============ Buttons ============ */
 
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  font-family: var(--font-ui);
-  font-size: var(--fs-13);
-  color: var(--tx-1);
-  background: var(--s3);
-  border: 1px solid var(--ln-2);
-  border-radius: var(--r-2);
-  padding: 6px 14px;
+  min-height: var(--control-min);
+  padding: 0 var(--space-3);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  color: var(--glass-text);
+  background: transparent;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
+  text-decoration: none;
 }
 
-/* 悬停/按压即时切换：颜色不补间，按压位移走 transform 通道 */
-.btn:hover { border-color: var(--ln-3); background: var(--s4); }
+.btn:hover {
+  border-color: var(--glass-line-strong);
+  background: var(--glass-accent-soft);
+}
 .btn:active { transform: translateY(1px); }
 .btn:focus-visible { outline-offset: 1px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 
 .btn-primary {
-  background: var(--acc);
-  border-color: var(--acc);
-  color: var(--acc-ink);
+  background: var(--glass-text);
+  border-color: var(--glass-text);
+  color: var(--glass-bg);
   font-weight: 600;
 }
-.btn-primary:hover { background: var(--acc-hi); border-color: var(--acc-hi); }
+.btn-primary:hover {
+  background: var(--glass-accent-hover);
+  border-color: var(--glass-accent-hover);
+  color: var(--glass-bg);
+}
 
-.btn-danger { color: var(--err); border-color: var(--err-lo); }
-.btn-danger:hover { color: var(--err); background: var(--err-bg); border-color: var(--err); }
+.btn-danger {
+  color: var(--glass-danger);
+  border-color: var(--glass-danger-line);
+  background: transparent;
+}
+.btn-danger:hover {
+  color: var(--glass-danger);
+  background: var(--glass-highlight);
+  border-color: var(--glass-danger-line);
+}
 
 a.btn { text-decoration: none; }
 a.btn:hover { text-decoration: none; }
 
-/* ============ 表单（② 新建任务 / ④ 证据包共用骨架） ============ */
+/* ============ Forms ============ */
 
-.form-row { margin-bottom: var(--sp-4); }
+.form-row { margin-bottom: var(--space-4); }
 
 .form-row label {
   display: block;
-  font-size: var(--fs-13);
-  color: var(--tx-2);
+  font-size: var(--text-sm);
+  color: var(--glass-muted);
   margin-bottom: 6px;
 }
 
-.opt-mark { color: var(--tx-3); font-size: var(--fs-12); }
+.opt-mark { color: var(--glass-faint); font-size: var(--text-xs); }
 
-/* 输入井：14px 输入字号；输入/下拉沉到 s1 井底 */
 .input {
   width: 100%;
   max-width: 560px;
-  font-family: var(--font-ui);
-  font-size: var(--fs-14);
-  color: var(--tx-1);
-  background: var(--s1);
-  border: 1px solid var(--ln-2);
-  border-radius: var(--r-2);
-  padding: var(--sp-2) 10px;
+  min-height: var(--control-min);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  color: var(--glass-text);
+  background: transparent;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: var(--glass-radius-control);
+  padding: 6px 10px;
 }
 
-.input.mono { font-family: var(--font-mono); font-size: var(--fs-13); }
+.input.mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 
 .input:focus {
-  outline: none;
-  border-color: var(--acc);
-  box-shadow: 0 0 0 2px var(--acc-lo);
+  outline: 1px solid var(--glass-accent);
+  outline-offset: 2px;
+  border-color: var(--glass-accent);
 }
 
 select.input { cursor: pointer; }
-select.input option { background: var(--s1); color: var(--tx-1); }
+select.input option { background: var(--glass-panel-solid); color: var(--glass-text); }
 
-/* 载态/提示行：固定最小高防抖动；.warn 由 js 动态挂（模块 kind 提示） */
 .field-hint {
   margin-top: 5px;
-  font-size: var(--fs-12);
-  color: var(--tx-3);
+  font-size: var(--text-xs);
+  color: var(--glass-faint);
   min-height: 18px;
 }
 
-.field-hint.warn { color: var(--warn); }
+.field-hint.warn { color: var(--glass-warn); }
 
 .form-error {
   max-width: 560px;
-  margin: var(--sp-1) 0 14px;
-  padding: 9px var(--sp-3);
-  font-size: var(--fs-13);
-  color: var(--err);
-  background: var(--err-bg);
-  border: 1px solid var(--err-lo);
-  border-radius: var(--r-2);
+  margin: var(--space-1) 0 14px;
+  padding: 10px var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--glass-danger);
+  background: var(--glass-panel-strong);
+  border: 1px solid var(--glass-danger-line);
+  border-radius: var(--glass-radius-control);
 }
 
 .form-actions {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-top: var(--sp-1);
+  margin-top: var(--space-1);
 }
 
-.submit-note { font-size: var(--fs-12); color: var(--tx-3); }
+.submit-note { font-size: var(--text-xs); color: var(--glass-faint); }
 
-/* ============ ② 新建任务：授权目标白名单提示框 ============ */
+/* ============ New task whitelist box ============ */
 
 .whitelist-box {
   max-width: 560px;
-  margin: var(--sp-1) 0 18px;
-  padding: var(--sp-3) 14px;
-  background: var(--s1);
-  border: 1px solid var(--ln-1);
-  border-left: 3px solid var(--warn);
-  border-radius: var(--r-2);
+  margin: var(--space-1) 0 18px;
+  padding: var(--space-3) var(--space-4);
+  background: var(--glass-panel-strong);
+  border: 1px solid var(--glass-line);
+  border-left: 2px solid var(--glass-warn);
+  border-radius: var(--glass-radius-control);
 }
 
 .wl-title {
-  font-size: var(--fs-12);
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--warn);
-  margin-bottom: var(--sp-2);
+  color: var(--glass-warn);
+  margin-bottom: var(--space-2);
 }
 
 .wl-list {
   list-style: none;
-  margin-bottom: var(--sp-2);
+  margin-bottom: var(--space-2);
 }
 
 .wl-list li {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
-  color: var(--tx-1);
+  color: var(--glass-text);
   padding: 2px 0;
 }
 
-/* 白名单条目前点：绿色圆形小点（圆形纪律同 LED） */
 .wl-list li::before {
   content: "";
   display: inline-block;
-  width: 6px; height: 6px;
-  border-radius: var(--r-full);
-  background: var(--ok);
-  margin-right: var(--sp-2);
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--glass-ok);
+  margin-right: var(--space-2);
   vertical-align: 1px;
 }
 
-/* 载态行：「白名单加载中…」——待命灰点 + UI 字 */
-.wl-list li.wl-loading { color: var(--tx-3); font-family: var(--font-ui); }
-.wl-list li.wl-loading::before { background: var(--idle); }
+.wl-list li.wl-loading { color: var(--glass-faint); font-family: var(--font-body); }
+.wl-list li.wl-loading::before { background: var(--glass-faint); }
 
-.wl-note { font-size: var(--fs-12); color: var(--tx-3); }
+.wl-note { font-size: var(--text-xs); color: var(--glass-faint); }
 
-/* ============ ③ 任务详情 / ④ 证据包 / ⑤ 设置：键值网格 ============ */
+/* ============ Key/value grids ============ */
 
 .kv-grid {
   display: grid;
   grid-template-columns: 130px 1fr;
-  gap: 7px var(--sp-4);
-  font-size: var(--fs-13);
+  gap: 7px var(--space-4);
+  font-size: var(--text-sm);
+  line-height: 1.5;
   margin-bottom: 6px;
 }
 
-.kv-grid .k { color: var(--tx-3); }
-.kv-grid .v { color: var(--tx-1); min-width: 0; overflow-wrap: anywhere; }
+.kv-grid .k { color: var(--glass-faint); }
+.kv-grid .v { color: var(--glass-text); min-width: 0; overflow-wrap: anywhere; }
 
-/* ============ ③ 任务详情：日志视图（凹井：沉到画布色） ============ */
+/* ============ Log well ============ */
 
 .logview {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  line-height: var(--lh-log);
-  color: var(--tx-2);
-  background: var(--s0);
-  border: 1px solid var(--ln-1);
-  border-radius: var(--r-2);
-  padding: var(--sp-3) 14px;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--glass-muted);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--glass-radius-control);
+  padding: var(--space-3);
   max-height: 320px;
   overflow: auto;
   white-space: pre-wrap;
@@ -680,18 +695,16 @@ select.input option { background: var(--s1); color: var(--tx-1); }
   font-variant-numeric: tabular-nums;
 }
 
-/* 模块流水注记行（详情页进度表下） */
 .pipeline-note {
   margin-top: 10px;
-  font-size: var(--fs-12);
+  font-size: var(--text-xs);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--tx-3);
+  color: var(--glass-faint);
 }
 
 .pipeline-note:empty { display: none; }
 
-/* ③ 详情未选任务 / ④ 证据包选择任务：任务选择器行 */
 .task-picker {
   display: flex;
   gap: 10px;
@@ -699,10 +712,7 @@ select.input option { background: var(--s1); color: var(--tx-1); }
   max-width: 560px;
 }
 
-/* ============ 应用内确认面板（本轮新增契约：删除任务等破坏性
-   操作的应用内确认，替代原生 confirm。仅 .confirm-scrim /
-   .confirm-box 两个新类，内部复用 .panel-title 与 .btn；
-   焦点困住与 Esc 关闭是行为线职责） ============ */
+/* ============ In-app confirm panel ============ */
 
 .confirm-scrim {
   position: fixed;
@@ -711,79 +721,79 @@ select.input option { background: var(--s1); color: var(--tx-1); }
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--sp-4);
-  background: var(--scrim);
+  padding: var(--space-4);
+  background: var(--glass-scrim);
 }
 
 .confirm-box {
   width: 100%;
   max-width: 420px;
-  background: var(--s2);
-  border: 1px solid var(--ln-2);
-  border-radius: var(--r-3);
-  padding: var(--sp-4) 18px;
-  box-shadow: var(--sh-2);
-  /* 复用 toast-in 进场（同 0.18s 参数），不新增动画种类 */
+  background: var(--glass-panel-strong);
+  border: 1px solid var(--glass-line-strong);
+  border-radius: var(--glass-radius-panel);
+  padding: var(--pad);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   animation: toast-in var(--dur-toast) ease-out;
 }
 
-.confirm-box .panel-title { margin-bottom: var(--sp-2); }
+.confirm-box .panel-title { margin-bottom: var(--space-2); }
 
 .confirm-box p {
-  font-size: var(--fs-13);
-  color: var(--tx-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--glass-muted);
 }
 
 .confirm-box .form-actions {
-  margin-top: var(--sp-3);
+  margin-top: var(--space-3);
   justify-content: flex-end;
 }
 
-/* ============ 操作反馈条（浮层：唯一允许 --sh-2 的常驻位；
-   确认面板遮罩层除外） ============ */
+/* ============ Toast ============ */
 
 .toast {
   position: fixed;
-  right: var(--sp-5);
-  bottom: var(--sp-5);
+  right: var(--space-5);
+  bottom: var(--space-5);
   z-index: 50;
   max-width: 420px;
-  padding: 10px var(--sp-4);
-  font-size: var(--fs-13);
-  border-radius: var(--r-2);
-  border: 1px solid var(--ln-2);
-  background: var(--s3);
-  color: var(--tx-1);
-  box-shadow: var(--sh-2);
+  padding: 10px var(--space-4);
+  font-size: var(--text-sm);
+  border-radius: var(--glass-radius-control);
+  border: 1px solid var(--glass-line-strong);
+  background: var(--glass-panel-strong);
+  color: var(--glass-text);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   animation: toast-in var(--dur-toast) ease-out;
 }
 
-.toast.ok  { border-color: var(--ok-lo); background: var(--ok-bg); }
-.toast.err { border-color: var(--err-lo); background: var(--err-bg); color: var(--err); }
+.toast.ok  { border-color: var(--glass-ok-line); }
+.toast.err { border-color: var(--glass-danger-line); color: var(--glass-danger); }
 
-/* toast/确认面板进场：仅 opacity/transform，0.18s、位移 6px */
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* ============ 窄窗（桌面壳缩放：收成图标轨） ============ */
+/* ============ Narrow window: icon rail ============ */
 
 @media (max-width: 760px) {
   .app { grid-template-columns: var(--w-side-narrow) 1fr; }
   .brand-text, .nav-item span, .nav-item kbd, .side-note, #backendText { display: none; }
   .nav-item { justify-content: center; padding: 11px 0; }
-  .nav-item.active::before { left: -8px; }
+  .nav-item.active::before { left: 4px; }
   .backend-status { justify-content: center; }
   .kv-grid { grid-template-columns: 96px 1fr; }
   .stat-row { grid-template-columns: repeat(2, 1fr); }
-  .content { padding: 14px; background-image: none; }
-  .topbar { padding: 0 14px; }
+  .content { padding: var(--pad-tight); }
+  .topbar { padding: 0 var(--pad-tight); }
 }
 
-/* ============ 动效纪律：reduced-motion 全灭 ============
-   全局兜底：新增任何动画自动被覆盖；LED 呼吸退化为常亮圆点，
-   状态语义仍由颜色区分。本块必须保持在文件末尾，不可移除。 */
+/* ============ Reduced motion guard (must stay last) ============ */
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

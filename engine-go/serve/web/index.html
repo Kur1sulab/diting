@@ -4,17 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<meta name="description" content="谛听：以可追溯证据形成外部暴露面答复">
-<title>谛听 · 外部暴露面答复</title>
+<meta name="description" content="见微 Jianwei：从已有目击与差异派生外部暴露时间线">
+<title>见微 Jianwei · 外部暴露面答复</title>
 <script>
-  // 首帧只允许两个主题；读取失败或取值非法时仍回落到深色。
+  // 首帧只允许两个主题；首次迁移先把旧 key 的 dark/light 读到新 key，再写迁移标记。
   (() => {
+    const KEY = 'jianwei:theme';
+    const MARK = 'jianwei:theme.v2';
+    const LEGACY = 'diting:theme';
+    let theme = 'dark';
     try {
-      const saved = localStorage.getItem('diting:theme');
-      document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+      const store = window.localStorage;
+      let saved = null;
+      if (store.getItem(MARK) !== '1') {
+        const legacy = store.getItem(LEGACY);
+        if (legacy === 'light' || legacy === 'dark') saved = legacy;
+        else saved = store.getItem(KEY);
+        if (saved === 'light' || saved === 'dark') store.setItem(KEY, saved);
+        store.setItem(MARK, '1');
+        if (legacy !== null) store.removeItem(LEGACY);
+      } else {
+        saved = store.getItem(KEY);
+      }
+      if (saved === 'light' || saved === 'dark') theme = saved;
+      store.setItem(KEY, theme);
     } catch (_) {
-      document.documentElement.dataset.theme = 'dark';
+      theme = 'dark';
     }
+    document.documentElement.dataset.theme = theme;
   })();
 </script>
 <link rel="stylesheet" href="/tokens.css">
@@ -26,9 +43,9 @@
   <header class="app-frame" aria-labelledby="product-title">
     <div class="brand-lockup">
       <div class="brand-rail">
-        <!-- 品牌位 = 产品自己的字标 + 1px 套色微偏，首屏唯一彩色焦点 -->
-        <span class="brand-word" data-word="DITING">DITING</span>
-        <span class="brand-rule" aria-hidden="true"></span>
+        <!-- 品牌位 = 产品自己的文本字标 JIANWEI / 见微 -->
+        <span class="brand-word">JIANWEI</span>
+        <span class="brand-cn">见微</span>
         <span class="brand-caption">本地证据工作台</span>
       </div>
       <div class="brand-copy">
@@ -130,10 +147,26 @@
     </div>
   </section>
 
+  <section class="timeline evidence-panel" id="timeline" aria-labelledby="timeline-title">
+    <div class="section-heading timeline-heading">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-l">03 / TIMELINE</span><span class="eyebrow-c">暴露时间线</span></p>
+        <h2 id="timeline-title">资产暴露时间线</h2>
+      </div>
+      <span class="ledger-hint" id="timeline-meta">读取 /api/timeline 的账本派生结果</span>
+    </div>
+    <div class="timeline-wrap" id="timeline-wrap">
+      <div class="empty-state timeline-state" data-timeline-state="loading">
+        <strong>正在读取时间线…</strong>
+        <span>时间线只从账本目击与差异派生，不写入每条运行回答。</span>
+      </div>
+    </div>
+  </section>
+
   <section class="ledger evidence-panel" aria-labelledby="ledger-title">
     <div class="section-heading ledger-heading">
       <div>
-        <p class="eyebrow"><span class="eyebrow-l">03 / ASSET · SIGHTING</span><span class="eyebrow-c">目击</span></p>
+        <p class="eyebrow"><span class="eyebrow-l">04 / ASSET · SIGHTING</span><span class="eyebrow-c">目击</span></p>
         <h2 id="ledger-title">账本中的资产与目击</h2>
       </div>
       <span class="ledger-hint">每条记录先显示来源与时间，再打开接口原始行</span>
@@ -173,7 +206,7 @@
   <section class="coverage-section evidence-panel" aria-labelledby="coverage-title">
     <div class="section-heading">
       <div>
-        <p class="eyebrow"><span class="eyebrow-l">04 / COVERAGE</span><span class="eyebrow-c">覆盖缺口</span></p>
+        <p class="eyebrow"><span class="eyebrow-l">05 / COVERAGE</span><span class="eyebrow-c">覆盖缺口</span></p>
         <h2 id="coverage-title">覆盖与缺口</h2>
       </div>
       <span class="ledger-hint" id="coverage-note">只读读取已有 out/ 产物，不触发观察</span>
@@ -203,7 +236,7 @@
   <section class="drift-section evidence-panel" aria-labelledby="drift-title">
     <div class="section-heading">
       <div>
-        <p class="eyebrow"><span class="eyebrow-l">05 / DRIFT</span><span class="eyebrow-c">差异</span></p>
+        <p class="eyebrow"><span class="eyebrow-l">06 / DRIFT</span><span class="eyebrow-c">差异</span></p>
         <h2 id="drift-title">跨运行变化</h2>
       </div>
       <span class="evidence-status" data-state="unknown">未复核</span>
@@ -213,8 +246,8 @@
 
   <footer class="receipt evidence-panel" aria-labelledby="receipt-title">
     <div>
-      <span class="eyebrow" id="receipt-title"><span class="eyebrow-l">06 / RECEIPT</span><span class="eyebrow-c">交付回执</span></span>
-      <p id="receipt-text">本页只展示 /api/jobs 与 /api/coverage 返回的结果。待确认不等于不存在。</p>
+      <span class="eyebrow" id="receipt-title"><span class="eyebrow-l">07 / RECEIPT</span><span class="eyebrow-c">交付回执</span></span>
+      <p id="receipt-text">本页只展示 /api/jobs、/api/timeline 与 /api/coverage 返回的结果。待确认不等于不存在。</p>
       <dl class="receipt-meta">
         <div><dt>接口记录</dt><dd id="receipt-materials">—</dd></div>
         <div><dt>覆盖缺口</dt><dd id="receipt-missing">—</dd></div>

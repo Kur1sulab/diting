@@ -1,7 +1,7 @@
-/* Diting browser answer card.
- * Read-only adapter boundary: GET /api/jobs, GET /api/jobs/{id}, SSE, GET
- * /api/coverage, read-only answer regeneration and report download are the
- * only browser actions here.
+/* Jianwei browser workspace.
+ * Read-only adapter boundary: GET /api/env, /api/jobs, /api/jobs/{id}, SSE,
+ * GET /api/coverage, GET /api/timeline, read-only answer regeneration and
+ * report download are the only browser actions here.
  * The renderer never invents a three-layer count; absent fields stay unknown.
  */
 (() => {
@@ -16,6 +16,9 @@
     coverage: null,
     coverageQuery: '',
     coverageState: 'all',
+    timeline: null,
+    timelineError: '',
+    timelineLoading: true,
     error: '',
     tab: 'all',
     query: '',
@@ -58,6 +61,16 @@
   const EVIDENCE_STATES = new Set(['confirmed', 'reachable', 'passive', 'unknown', 'warning', 'broken']);
   const TAB_KINDS = new Set(['all', 'host', 'port', 'path', 'api', 'finger']);
   const COVERAGE_STATES = new Set(['all', 'missing', 'broken', 'hits', 'empty']);
+  const TIMELINE_KIND = Object.freeze({
+    observed: '已观察 · 无差异',
+    new: '新增',
+    disappeared: '消失',
+    changed: '状态变化',
+    unknown: '待确认变化',
+  });
+  const TIMELINE_MISSING = Object.freeze({
+    no_valid_sighting: '账本中没有该资产的有效目击（Sighting），无法确认首见/最近时间与变化。',
+  });
   const TERMINAL = new Set(['done', 'failed', 'stopped']);
 
   const text = (value, fallback = '') => {
@@ -155,6 +168,13 @@
     version.textContent = text(state.env.version);
     version.title = `${text(state.env.platform)} · ${text(state.env.go)}`;
     version.hidden = false;
+  }
+
+  function applyEnvIdentity() {
+    if (!state.env) return;
+    const cn = document.querySelector('.brand-cn');
+    if (cn && state.env.display_name) cn.textContent = text(state.env.display_name, '见微');
+    if (state.env.product) document.documentElement.dataset.product = text(state.env.product, 'jianwei');
   }
 
   function setRuntime(status, label) {
@@ -417,6 +437,103 @@
       root: text(raw.root, ''),
       truncated: Boolean(raw.truncated),
     };
+  }
+
+  function adaptTimeline(raw) {
+    if (!raw || typeof raw !== 'object') return { product: '', generated_at: '', entries: [] };
+    const entries = Array.isArray(raw.entries) ? raw.entries.map((entry) => {
+      const rawAssetKey = text(entry && entry.asset_key, '');
+      const rawChangeKind = text(entry && entry.change_kind, '');
+      return {
+        asset_key: rawAssetKey,
+        asset_key_missing: rawAssetKey === '',
+        first_seen: text(entry && entry.first_seen, ''),
+        last_seen: text(entry && entry.last_seen, ''),
+        change_kind: rawChangeKind || 'unknown',
+        change_kind_missing: rawChangeKind === '',
+        evidence_ids: Array.isArray(entry && entry.evidence_ids)
+          ? entry.evidence_ids.map((id) => text(id, '')).filter(Boolean)
+          : [],
+        missing_reason: text(entry && entry.missing_reason, ''),
+      };
+    }) : [];
+    return {
+      product: text(raw.product, ''),
+      generated_at: text(raw.generated_at, ''),
+      entries,
+    };
+  }
+
+  function timelineStateBox(kind, title, detail) {
+    const box = document.createElement('div');
+    box.className = `empty-state timeline-state ${kind === 'error' ? 'timeline-error' : kind === 'empty' ? 'timeline-empty' : 'timeline-loading'}`;
+    box.dataset.timelineState = kind;
+    setText(box, 'strong', title);
+    setText(box, 'span', detail);
+    return box;
+  }
+
+  function renderTimeline() {
+    const wrap = $('timeline-wrap');
+    const meta = $('timeline-meta');
+    if (!wrap) return;
+    wrap.textContent = '';
+    if (state.timelineError) {
+      if (meta) meta.textContent = '时间线读取失败';
+      wrap.appendChild(timelineStateBox('error', '时间线读取失败', `${state.timelineError}。这是接口/网络错误，不代表账本缺少目击。`));
+      return;
+    }
+    if (!state.timeline) {
+      if (meta) meta.textContent = '读取 /api/timeline 的账本派生结果';
+      wrap.appendChild(timelineStateBox('loading', '正在读取时间线…', '时间线只从账本目击与差异派生，不写入每条运行回答。'));
+      return;
+    }
+    const entries = state.timeline.entries;
+    if (meta) meta.textContent = `资产 ${entries.length} 个 · 生成时间 ${formatTime(state.timeline.generated_at)} · /api/timeline`;
+    if (!entries.length) {
+      wrap.appendChild(timelineStateBox('empty', '时间线暂无条目', '账本尚无资产与目击记录。先在产生记录的入口完成一次只读观察并把结果落盘，再回到这里读取时间线。'));
+      return;
+    }
+    const list = document.createElement('div');
+    list.className = 'timeline-list';
+    for (const entry of entries) {
+      const row = document.createElement('article');
+      row.className = 'timeline-row';
+      row.dataset.changeKind = entry.change_kind;
+      if (entry.missing_reason) row.dataset.missingReason = entry.missing_reason;
+      const head = document.createElement('div');
+      head.className = 'timeline-row-head';
+      setText(head, 'strong', entry.asset_key || '待确认资产（缺少 asset_key）', 'timeline-asset');
+      const kindLabel = entry.change_kind_missing
+        ? '待确认变化（缺少 change_kind）'
+        : (TIMELINE_KIND[entry.change_kind] || '待确认变化');
+      setText(head, 'span', kindLabel, 'timeline-kind');
+      row.appendChild(head);
+      setText(row, 'p', `首见 ${formatTime(entry.first_seen)} · 最近 ${formatTime(entry.last_seen)}`, 'timeline-times');
+      setText(row, 'p', `证据引用：${entry.evidence_ids.length ? entry.evidence_ids.join(' · ') : '未提供'}`, 'timeline-evidence');
+      if (entry.missing_reason) {
+        setText(row, 'p', `缺失目击原因：${TIMELINE_MISSING[entry.missing_reason] || entry.missing_reason}`, 'timeline-missing');
+      }
+      list.appendChild(row);
+    }
+    wrap.appendChild(list);
+  }
+
+  async function loadTimeline(jobId) {
+    state.timelineLoading = true;
+    try {
+      const path = jobId ? `/api/timeline?job=${encodeURIComponent(jobId)}` : '/api/timeline';
+      state.timeline = adaptTimeline(await getJSON(path));
+      state.timelineError = '';
+    } catch (error) {
+      state.timeline = null;
+      const status = error && error.status ? `HTTP ${error.status}` : '网络错误';
+      state.timelineError = `读取 /api/timeline 失败（${status}）：${text(error && error.message, '未知错误')}`;
+    } finally {
+      state.timelineLoading = false;
+    }
+    renderTimeline();
+    return state.timeline;
   }
 
   function rawCounters(job) {
@@ -965,6 +1082,7 @@
     renderJobContext(job);
     renderAnswer(job);
     renderMetrics(job);
+    renderTimeline();
     renderAssets();
     renderCoverage();
     renderDrift();
@@ -998,6 +1116,7 @@
         renderAll();
         if (TERMINAL.has(message.job.status)) {
           refreshJobs().catch(() => {});
+          loadTimeline(message.job.id).catch(() => {});
           window.setTimeout(() => {
             if (state.eventSource === source) closeEvents();
           }, 600);
@@ -1040,7 +1159,10 @@
       const job = await getJSON(`/api/jobs/${encodeURIComponent(id)}`);
       state.current = job;
       state.error = '';
+      state.timeline = null;
+      state.timelineError = '';
       renderAll();
+      await loadTimeline(id);
       subscribe(id);
       announce(`已载入观察记录：${text(job.target, '未知目标')}`);
     } catch (error) {
@@ -1078,11 +1200,16 @@
     try {
       state.env = await getJSON('/api/env');
       updateVersion();
-      await Promise.all([refreshJobs(), loadCoverage()]);
+      applyEnvIdentity();
+      await refreshJobs();
+      if (!state.current) await loadTimeline();
+      await loadCoverage();
       if (!state.current) renderAll();
       announce(state.jobs.length ? '已读取进程内观察记录' : '还没有本地观察记录');
     } catch (error) {
       setRuntime('failed', '本地服务不可用');
+      state.timeline = null;
+      state.timelineError = text(error && error.message, '无法连接本地服务');
       setViewState('error', `本地记录读取失败：${text(error.message, '无法连接本地服务')}`);
       renderAll();
     }

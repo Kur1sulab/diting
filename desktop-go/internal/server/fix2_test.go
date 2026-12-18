@@ -106,7 +106,19 @@ func TestWhitelistStillEnforcedAfterFix2(t *testing.T) {
 	if rec := postJSON(t, h, "/api/scans", `{"target":"example.com","cmd":"api"}`); rec.Code != 403 {
 		t.Fatalf("白名单外目标仍应 403, 得 %d", rec.Code)
 	}
-	if rec := postJSON(t, h, "/api/scans", `{"target":"127.0.0.1:8799","cmd":"api"}`); rec.Code != 200 {
+	rec := postJSON(t, h, "/api/scans", `{"target":"127.0.0.1:8799","cmd":"api"}`)
+	if rec.Code != 200 {
 		t.Fatalf("名单内目标仍应通过: %d %s", rec.Code, rec.Body.String())
 	}
+	// Start 返回 200 后，Runner 仍会异步回收假进程并关闭日志/进度文件；
+	// 等到终态，避免 t.TempDir 清理与监视 goroutine 竞争导致目录残留。
+	var created map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("名单内任务响应不是 JSON: %v", err)
+	}
+	id, _ := created["id"].(string)
+	if id == "" {
+		t.Fatal("名单内任务响应缺少 id")
+	}
+	_ = waitTerminal(t, h, id)
 }

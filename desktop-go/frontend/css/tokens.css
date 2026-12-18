@@ -1,96 +1,291 @@
-/* ============================================================
-   tokens.css — 「石板声呐 Slate Sonar」视觉体系 · 唯一颜色来源
-   ------------------------------------------------------------
-   纪律（DESIGN.md 终稿详述）：
-   1. 全部颜色只出现在本文件；app.css 只写 var()，禁止裸色值。
-   2. 每个状态色带 -lo（描边档）与 -bg（淡底档）两个伴生档；
-      新状态色必须三档齐备并过对比度门槛后才准入。
-   3. 零外链：无网络字体、无 url() 资源、无 CDN。
-   4. 不收无消费者的令牌：候选值先进 DESIGN.md「预配色库」，
-      出现真实消费页后才迁入本文件。
-   硬边界（WCAG 实测红线，详见 DESIGN.md「无障碍」）：
-   · --tx-3 对 --s4 仅 4.06:1——弱注档禁上强井，s4 上文字至少 --tx-2。
-   · --idle 对 --s3 仅 2.92:1——待命灰 LED 禁放交互井底（非文字 3:1 门槛）。
-   · --idle 不作文字色（对 --s2 仅 3.21:1，只够图形档）。
-   · -lo 描边档只描边，禁作文字色。
-   加载方式：由 app.css 顶部 @import 引入（CSP style-src 'self' 允许）。
-   ============================================================ */
+/* Jianwei · Apple Glass design tokens for the desktop WebView entry.
+   Dark is the default theme; light overrides color tokens only.
+   Structure lives here, components read semantic variables only.
+   Colors never appear in app.css; 16px desktop density is fixed. */
 
 :root {
-  /* ---------- 石板五级底（冷蓝相，纵深全靠阶差） ---------- */
-  --s0: #0c1116;   /* 画布：应用最底 / 日志凹井 */
-  --s1: #101820;   /* 骨架：侧栏 / 顶栏 / 输入井 */
-  --s2: #151f28;   /* 面板：卡片标准底 */
-  --s3: #1b2732;   /* 交互井：行悬停 / 下拉悬停 */
-  --s4: #223040;   /* 强井：按钮悬停 / 选中井（文字至少 --tx-2） */
+  color-scheme: dark;
 
-  /* ---------- 精密边框三阶（全部 1px 发丝线） ---------- */
-  --ln-1: #1e2b36; /* 行分隔 / 面板内发丝线 */
-  --ln-2: #273745; /* 面板边 / 控件默认边 */
-  --ln-3: #354857; /* 悬停边 / 强调边 / idle 族成文例外边线（DESIGN.md 已记录） */
+  /* Apple Glass contract — dark, tuned for restrained readability:
+     panels stay mostly opaque so body copy never floats on near-black glass. */
+  --glass-bg: #0F1217;
+  --glass-panel: rgba(26,30,38,.86);
+  --glass-panel-strong: rgba(30,34,43,.94);
+  --glass-panel-solid: #1C2029;
+  --glass-line: rgba(242,244,248,.16);
+  --glass-line-strong: rgba(242,244,248,.32);
+  --glass-line-faint: rgba(242,244,248,.10);
+  --glass-text: #F4F6FA;
+  --glass-muted: #BAC2CF;
+  --glass-faint: #8E97A6;
+  --glass-accent: #5AA9FF;
+  --glass-accent-hover: #8BC4FF;
+  --glass-inverse-text: #FFFFFF;
 
-  /* ---------- 文字三阶（冷蓝灰） ---------- */
-  --tx-1: #dee6ec; /* 主文：正文 / 数据值（对 s0 15.0:1） */
-  --tx-2: #9aabb9; /* 次文：标签 / 表头 / 提示（对 s2 7.1:1） */
-  --tx-3: #7a90a4; /* 弱注：脚注 / 快捷键（对 s0–s3 过 AA；禁上 s4） */
+  /* Status colors are reserved for dots, 1px edges and short labels. */
+  --glass-ok: #3DD68C;
+  --glass-warn: #F0B54A;
+  --glass-danger: #FF6B6B;
+  --glass-ok-line: rgba(61,214,140,.55);
+  --glass-danger-line: rgba(255,107,107,.65);
+  --glass-scrim: rgba(8,10,14,.72);
+  --glass-highlight: rgba(255,255,255,.06);
+  --glass-accent-soft: rgba(90,169,255,.14);
 
-  /* ---------- 品牌青鹤（唯一强调色，绝不参与状态语义） ---------- */
-  --acc:     #3cb8a8; /* 品牌青：焦点环 / 激活轨 / 主按钮底 */
-  --acc-hi:  #74d6c7; /* 亮青：青底上的悬停 / 运行态字 */
-  --acc-lo:  #1d4a43; /* 暗青：描边档 */
-  --acc-ink: #04201b; /* 青上墨：主按钮文字 */
-  --acc-bg:  #102e2b; /* 青淡底：选中井 */
+  /* Glass geometry */
+  --glass-blur: blur(20px);
+  --glass-radius-panel: 16px;
+  --glass-radius-control: 10px;
+  --glass-radius-tag: 8px;
 
-  /* ---------- 状态色族（绿=完成 橙=警示 红=故障 灰=待命） ---------- */
-  --ok:     #63bd80; --ok-lo:   #2a5c3c; --ok-bg:   #15271d;
-  --warn:   #d9a353; --warn-lo: #6b5426; --warn-bg: #2a2216;
-  --err:    #e07b6c; --err-lo:  #6e3a33; --err-bg:  #2c1d1a;
-  --idle:   #5b6f82; --idle-bg: #131c24; /* 待命/已创建：LED 对 s2 3.21:1（非文字门槛）；禁作文字色 */
+  /* Typography */
+  --font-body: -apple-system, "SF Pro Text", "Helvetica Neue", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --font-ui: var(--font-body);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-body);
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --display: clamp(1.5rem, 2vw, 1.875rem);
+  --leading-tight: 1.2;
+  --leading-body: 1.6;
+  --leading-ui: 1.35;
+  --track-heading: .02em;
 
-  /* ---------- 字体（系统栈，零外链） ---------- */
-  --font-ui:   "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  /* Desktop density: 16px gutter and panel padding, 34px control/row height. */
+  --density: 16px;
+  --gutter: 16px;
+  --pad: 16px;
+  --pad-tight: 12px;
+  --row: 34px;
+  --row-head: 28px;
+  --control-min: 34px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --content-max: 1120px;
+  --w-side: 224px;
+  --w-side-narrow: 64px;
+  --h-topbar: 56px;
+  --hairline: 1px;
 
-  /* ---------- 字号五档（档外禁用） ---------- */
-  --fs-11: 11px;  /* 表头 / kbd / 铭牌 */
-  --fs-12: 12px;  /* 徽标 / 脚注 / 日志 */
-  --fs-13: 13px;  /* 正文 / 表格数据（基准） */
-  --fs-14: 14px;  /* 输入框 */
-  --fs-15: 15px;  /* 页题 / 品牌名 */
+  /* Motion */
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+  --duration-fast: .12s;
+  --duration-base: .18s;
+  --duration-slow: .24s;
+  --dur-toast: .18s;
+  --dur-breathe: 1.6s;
 
-  /* ---------- 行高 ---------- */
-  --lh-tight: 1.4;  /* 标题 / 徽标 */
-  --lh-body:  1.55; /* 正文 */
-  --lh-log:   1.6;  /* 日志 / 等宽数据 */
+  /* Z-index scale */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-popover: 20;
+  --z-drawer: 30;
+  --z-modal: 40;
+  --z-toast: 50;
 
-  /* ---------- 间距（4 的倍数） ---------- */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
+  /* Legacy semantic aliases used by component rules. */
+  --bg: var(--glass-bg);
+  --surface-1: var(--glass-panel);
+  --surface-2: var(--glass-panel-strong);
+  --panel: var(--glass-panel);
+  --panel-elevated: var(--glass-panel-strong);
+  --panel-solid: var(--glass-panel-solid);
+  --ink: var(--glass-text);
+  --ink-2: var(--glass-muted);
+  --ink-3: var(--glass-faint);
+  --text: var(--glass-text);
+  --text-strong: var(--glass-text);
+  --muted: var(--glass-muted);
+  --faint: var(--glass-faint);
+  --inverse-text: var(--glass-inverse-text);
+  --line: var(--glass-line);
+  --line-strong: var(--glass-line-strong);
+  --line-faint: var(--glass-line-faint);
+  --accent: var(--glass-accent);
+  --accent-hover: var(--glass-accent-hover);
+  --accent-soft: var(--glass-accent-soft);
+  --ok: var(--glass-ok);
+  --ok-line: var(--glass-ok-line);
+  --warn: var(--glass-warn);
+  --danger: var(--glass-danger);
+  --danger-line: var(--glass-danger-line);
+  --scrim: var(--glass-scrim);
+  --highlight: var(--glass-highlight);
 
-  /* ---------- 圆角（近直角仪表取向；8 不嵌 8） ---------- */
-  --r-1: 3px;    /* kbd / 小徽标 */
-  --r-2: 5px;    /* 按钮 / 输入框 / 提示框 */
-  --r-3: 8px;    /* 面板大卡 */
-  --r-full: 999px; /* 胶囊徽标 / 圆形 LED */
+  /* Legacy size aliases kept for component rules and future reuse. */
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 16px;
+  --lh-tight: var(--leading-tight);
+  --lh-body: var(--leading-body);
+  --lh-log: 1.6;
+  --sp-1: var(--space-1);
+  --sp-2: var(--space-2);
+  --sp-3: var(--space-3);
+  --sp-4: var(--space-4);
+  --sp-5: var(--space-5);
+  --sp-6: var(--space-6);
+  --r-1: var(--glass-radius-control);
+  --r-2: var(--glass-radius-control);
+  --r-3: var(--glass-radius-panel);
+  --r-full: 999px;
+  --view-max: var(--content-max);
+}
 
-  /* ---------- 布局尺寸 ---------- */
-  --w-side: 224px;    /* 侧栏宽 */
-  --w-side-narrow: 64px; /* 窄窗图标轨 */
-  --h-topbar: 52px;   /* 顶栏高 */
-  --pad-x: 24px;      /* 主区水平留白 */
-  --view-max: 1080px; /* 内容最大宽 */
+[data-theme="light"] {
+  color-scheme: light;
+  --glass-bg: #F6F7F9;
+  --glass-panel: rgba(255,255,255,.86);
+  --glass-panel-strong: rgba(255,255,255,.96);
+  --glass-panel-solid: #FFFFFF;
+  --glass-line: rgba(17,24,39,.16);
+  --glass-line-strong: rgba(17,24,39,.30);
+  --glass-line-faint: rgba(17,24,39,.08);
+  --glass-text: #111827;
+  --glass-muted: #4B5563;
+  --glass-faint: #5B6472;
+  --glass-accent: #0B5CCC;
+  --glass-accent-hover: #08479D;
+  --glass-inverse-text: #FFFFFF;
+  --glass-ok: #0F7B4A;
+  --glass-warn: #8A5A00;
+  --glass-danger: #B42318;
+  --glass-ok-line: rgba(15,123,74,.55);
+  --glass-danger-line: rgba(180,35,24,.55);
+  --glass-scrim: rgba(17,24,39,.36);
+  --glass-highlight: rgba(255,255,255,.70);
+  --glass-accent-soft: rgba(11,92,204,.12);
+}
 
-  /* ---------- 纹理 / 阴影 / 遮罩 / 动效 ---------- */
-  --dot-grid: radial-gradient(circle, rgba(154, 171, 185, 0.05) 1px, transparent 1.4px);
-  --dot-grid-size: 24px 24px;        /* 点阵坐标底纹：主区地板 */
-  --zebra: #121b23;                  /* 斑马纹：比面板底沉半档 */
-  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.4);      /* 卡片贴面 */
-  --sh-2: 0 6px 24px rgba(0, 0, 0, 0.45);    /* 仅浮层（toast / 确认面板） */
-  --scrim: rgba(0, 0, 0, 0.55);      /* 应用内确认面板全屏遮罩（消费者 .confirm-scrim） */
-  --dur-breathe: 1.6s;               /* LED 呼吸节拍（全站唯一持续动画） */
-  --dur-toast: 0.18s;                /* toast / 确认面板进场（≤180ms） */
+/* Solid fallback: when blur is unavailable or transparency is reduced, panels
+   fall back to the opaque surface so text contrast never depends on the blur. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-panel: var(--glass-panel-solid);
+    --glass-panel-strong: var(--glass-panel-solid);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-panel: var(--glass-panel-solid);
+    --glass-panel-strong: var(--glass-panel-solid);
+  }
+}
+
+/* Brand wordmark: plain text JIANWEI / 见微, no offset or borrowed graphics. */
+.brand-word {
+  font-family: var(--font-body);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--glass-text);
+}
+
+.brand-cn {
+  color: var(--glass-muted);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  line-height: 1;
+}
+
+.wordmark {
+  font-family: var(--font-body);
+  font-weight: 700;
+  line-height: .9;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.stat,
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: var(--glass-radius-tag);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.chip--ok { color: var(--ink); border-color: var(--line-strong); }
+.chip--ok::before { content: ""; inline-size: 4px; block-size: 4px; background: var(--glass-ok); }
+.chip--bad { color: var(--ink); border-color: var(--line-strong); }
+.chip--bad::before { content: ""; inline-size: 4px; block-size: 4px; background: var(--glass-danger); }
+.chip--unknown { color: var(--ink-3); border-style: dashed; }
+
+.rule { height: 1px; background: var(--line); border: 0; }
+
+/* Shared glass primitives. */
+.glass-panel {
+  min-width: 0;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--glass-radius-panel);
+  background: var(--glass-panel);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.glass-button {
+  min-block-size: var(--control-min);
+  border: var(--hairline) solid var(--line-strong);
+  border-radius: var(--glass-radius-control);
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.glass-button:hover {
+  border-color: var(--glass-line-strong);
+  background: var(--glass-accent-soft);
+}
+
+.glass-button:focus-visible,
+.glass-control:focus-visible {
+  outline: 1px solid var(--glass-accent);
+  outline-offset: 2px;
+}
+
+.glass-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }
