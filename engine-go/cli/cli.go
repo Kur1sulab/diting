@@ -54,6 +54,8 @@ const helpText = `diting — 资产测绘引擎（Go 单文件内核，仅限授
   diting report -t example.com          # 资产档案 + 证据包
   diting typosquat -d example.com       # 域名汇洞：品牌仿冒域候选 + DNS 判活 + 增量台账
                                          # （第三方抢注前预警；--recheck 定期重查）
+  diting export --format kara-scope --ledger <path> --output <path> [--generated-at RFC3339]
+                                         # 只读导出账本 → kara.asset-scope/v1 JSON（不写账本）
   diting version                        # 版本与构建平台自省（不发请求/不写产物）
   diting -v | --version                 # 同上，全局形态（等价 version 子命令）
 
@@ -93,6 +95,7 @@ var knownCmds = map[string]bool{
 	"typosquat": true,                                                   // 域名汇洞（cli/typosquat_cmd.go；品牌仿冒域监控，Go 侧独有）
 	"mailauth":  true,                                                   // 邮件认证体检（cli/mailauth_cmd.go；DMARC/SPF/DKIM/BIMI，纯 DNS）
 	"intel":     true, "providers": true, "whois": true, "ipinfo": true, // 多源情报面（cli/intel_cmds.go）
+	"export":  true, // 只读账本导出（kara.asset-scope/v1；实现由 serve 包通过钩子注册）
 	"version": true, // 版本自省（Go 侧独有，Python diting.py 无对应子命令）
 }
 
@@ -180,6 +183,58 @@ func Run(args []string) int {
 		emit("pipeline_end", "pipeline", "fail")
 	}
 	return code
+}
+
+// KaraScopeFileExporter 由 serve 包注册（serve.go 的 init）。账本读取
+// （loadLedger）与导出投影（ExportKaraScope）都只存在于 serve，而 serve
+// 已经 import cli 取共用工具（版本号/目录名），cli 再 import serve 会成环。
+// 标准入口 cmd/diting 同时链接 cli 与 serve（`diting serve` 也走该入口），
+// 因此真实发布二进制里这个钩子必然已注册。
+var KaraScopeFileExporter func(ledgerPath, root, outputPath string, generatedAt time.Time) error
+
+// runExport 实现 `diting export`：只读账本 → 资产范围 JSON。
+//
+//	diting export --format kara-scope --ledger PATH --output PATH [--generated-at RFC3339]
+func runExport(rest []string) int {
+	fs := newFlagSet()
+	format := fs.String("format", "", "导出格式（目前仅 kara-scope）")
+	ledgerPath := fs.String("ledger", "", "账本文件路径（只读）")
+	outputPath := fs.String("output", "", "输出 JSON 路径（原子写，拒绝 symlink/hardlink/目录）")
+	generatedAt := fs.String("generated-at", "", "RFC3339 生成时间（缺省为当前 UTC 时间）")
+	usage := "export --format kara-scope --ledger <path> --output <path> [--generated-at RFC3339]"
+	if c := parseOrUsage(fs, rest, "export", usage); c != -1 {
+		return c
+	}
+	if *format != "kara-scope" {
+		fmt.Printf("[!] --format 仅支持 kara-scope（实得 %q）\n  用法: diting %s\n", *format, usage)
+		return 2
+	}
+	if strings.TrimSpace(*ledgerPath) == "" || strings.TrimSpace(*outputPath) == "" {
+		return missingArgs("export", usage)
+	}
+	ts := time.Now().UTC()
+	if raw := strings.TrimSpace(*generatedAt); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			fmt.Printf("[!] --generated-at 需要 RFC3339 时间: %v\n", err)
+			return 2
+		}
+		if parsed.IsZero() {
+			fmt.Println("[!] --generated-at 不能是零时间")
+			return 2
+		}
+		ts = parsed.UTC()
+	}
+	if KaraScopeFileExporter == nil {
+		fmt.Println("[!] export 未接线：当前二进制未链接 serve 包（请使用 cmd/diting 标准入口构建，与 diting serve 同入口）")
+		return 1
+	}
+	if err := KaraScopeFileExporter(strings.TrimSpace(*ledgerPath), "", strings.TrimSpace(*outputPath), ts); err != nil {
+		fmt.Printf("[!] export 失败: %v\n", err)
+		return 1
+	}
+	fmt.Printf("[*] 已导出 kara.asset-scope/v1 → %s\n", strings.TrimSpace(*outputPath))
+	return 0
 }
 
 func dispatch(cmd string, rest []string) int {
@@ -479,6 +534,12 @@ func dispatch(cmd string, rest []string) int {
 		// 邮件认证体检：DMARC / SPF include 链 + RFC 7208 lookup 计数 /
 		// DKIM 常见选择器 / BIMI（cli/mailauth_cmd.go）。纯 DNS TXT，只读。
 		return runMailauth(rest)
+
+	case "export":
+		// 只读账本导出（kara.asset-scope/v1）。账本读取与导出实现都在
+		// serve 包（loadLedger/ExportKaraScope）；serve 已 import cli，
+		// 反向 import 会成环，所以由 serve.go 的 init 注册导出钩子。
+		return runExport(rest)
 
 	case "help", "-h", "--help":
 		fmt.Print(helpText)
