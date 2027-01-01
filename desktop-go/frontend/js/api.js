@@ -121,25 +121,50 @@
     },
 
     /**
-     * 简单轮询：立即执行一次 fn，其后每 ms 重复；
-     * fn 返回 false 可终止本轮。返回 {stop()}
+     * 轮询：立即执行一次 fn，成功后每 ms 重复；连续失败按
+     * min(ms * 2^errors, 10000) 指数退避，成功即恢复 ms；
+     * fn 返回 false 可终止本轮。同一时刻最多只有一次调用在途。
+     * 返回 {stop()}，可重复调用。
      */
     poll: function (fn, ms) {
       var stopped = false;
       var timer = null;
-      function tick() {
+      var errors = 0;
+      var MAX_BACKOFF_MS = 10000;
+
+      function schedule(delay) {
         if (stopped) return;
-        Promise.resolve().then(fn).then(function (again) {
+        timer = setTimeout(tick, delay);
+      }
+
+      function tick() {
+        timer = null;
+        if (stopped) return;
+        Promise.resolve().then(function () {
+          if (stopped) return false;
+          return fn();
+        }).then(function (again) {
           if (stopped) return;
           if (again === false) return;
-          timer = setTimeout(tick, ms);
-        }).catch(function () {
+          errors = 0;
+          schedule(ms);
+        }, function () {
           if (stopped) return;
-          timer = setTimeout(tick, ms); // 出错也继续轮询（离线态由 request 统一标记）
+          errors += 1;
+          schedule(Math.min(ms * Math.pow(2, errors), MAX_BACKOFF_MS));
         });
       }
+
       tick();
-      return { stop: function () { stopped = true; if (timer) clearTimeout(timer); } };
+      return {
+        stop: function () {
+          stopped = true;
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+        }
+      };
     }
   };
 

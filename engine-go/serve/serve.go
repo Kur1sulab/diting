@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -25,6 +27,13 @@ import (
 
 //go:embed web
 var webFS embed.FS
+
+// init 把 serve 包里的只读账本导出能力注册给 cli。serve 已 import cli，
+// 反向 import 成环；标准入口 cmd/diting 同时链接两者，`diting export`
+// 因此拿到真实实现（loadLedger + ExportKaraScope）。
+func init() {
+	cli.KaraScopeFileExporter = ExportKaraScopeFile
+}
 
 // Server 是 Web 控制台的进程内状态。
 type Server struct {
@@ -154,6 +163,11 @@ func buildMux(srv *Server) http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}/events", srv.hEvents)
 	mux.HandleFunc("GET /api/coverage", srv.handleCoverage)
 	mux.HandleFunc("GET /api/timeline", srv.hTimeline)
+	// 只在 /api 下拦截非法方法：/api/kara-scope.json 与
+	// /api/jobs/{id}/kara-scope.json 不注册方法前缀，处理器自己拒绝非 GET，
+	// 避免落到静态 mux 的“/”得到 404 而不是 405。
+	mux.HandleFunc("/api/kara-scope.json", srv.hKaraScope)
+	mux.HandleFunc("/api/jobs/{id}/kara-scope.json", srv.hJobKaraScope)
 	mux.HandleFunc("POST /api/ai/analyze", srv.hAnalyze)
 	mux.HandleFunc("POST /api/ai/ask", srv.hAsk)
 	mux.HandleFunc("GET /api/jobs/{id}/report.md", srv.hReport)
@@ -601,6 +615,199 @@ func (s *Server) hReport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	_, _ = w.Write([]byte(md))
+}
+
+// ── Kara 资产范围导出（只读投影）─────────────────────────────────
+
+// hKaraScope 导出“最新有证据任务”的资产范围（与 /api/timeline 相同的
+// latestTimelineLedger 选择语义）。纯读取：不写账本、不追加 Answer。
+func (s *Server) hKaraScope(w http.ResponseWriter, r *http.Request) {
+	if !karaScopeMethodOK(w, r) {
+		return
+	}
+	s.writeKaraScope(w, s.latestTimelineLedger())
+}
+
+// hJobKaraScope 导出指定任务账本的资产范围。读取账本文件时只加载快照，
+// 不调用任何会落盘的路径（不 RegenerateLatest、不 saveLedger）。
+func (s *Server) hJobKaraScope(w http.ResponseWriter, r *http.Request) {
+	if !karaScopeMethodOK(w, r) {
+		return
+	}
+	j, ok := s.store.Get(r.PathValue("id"))
+	if !ok {
+		errJSON(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	ledger, err := j.timelineLedger()
+	if err != nil {
+		errJSON(w, http.StatusInternalServerError, "账本读取失败")
+		return
+	}
+	s.writeKaraScope(w, ledger)
+}
+
+func karaScopeMethodOK(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
+	}
+	w.Header().Set("Allow", "GET, HEAD")
+	errJSON(w, http.StatusMethodNotAllowed, "只支持 GET")
+	return false
+}
+
+func (s *Server) writeKaraScope(w http.ResponseWriter, ledger *Ledger) {
+	var snapshot LedgerSnapshot
+	if ledger != nil {
+		snapshot = NewLedgerSnapshot(ledger)
+	}
+	scope, err := ExportKaraScope(snapshot, time.Now().UTC())
+	if err != nil {
+		errJSON(w, http.StatusInternalServerError, "导出 kara asset-scope 失败: %v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, scope)
+}
+
+// ExportKaraScopeFile 读取账本文件、投影为 kara.asset-scope/v1 并原子写出
+// JSON。只调用现有 loadLedger / ExportKaraScope，不复制私有实现；输出路径
+// 拒绝 symlink / hardlink / 目录，避免把只读导出变成任意文件覆写面。
+func ExportKaraScopeFile(ledgerPath, root, outputPath string, generatedAt time.Time) error {
+	ledgerPath = strings.TrimSpace(ledgerPath)
+	outputPath = strings.TrimSpace(outputPath)
+	if ledgerPath == "" {
+		return fmt.Errorf("缺少账本路径")
+	}
+	if outputPath == "" {
+		return fmt.Errorf("缺少导出输出路径")
+	}
+	if generatedAt.IsZero() {
+		return fmt.Errorf("导出 kara asset-scope 需要显式 generated_at 时间")
+	}
+	if err := validateKaraScopeOutput(outputPath); err != nil {
+		return err
+	}
+	loaded, err := loadLedger(ledgerPath, root)
+	if err != nil {
+		return err
+	}
+	scope, err := ExportKaraScope(NewLedgerSnapshot(loaded), generatedAt)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(scope, "", "  ")
+	if err != nil {
+		return fmt.Errorf("序列化 kara asset-scope: %w", err)
+	}
+	data = append(data, '\n')
+	return writeKaraScopeOutput(outputPath, data)
+}
+
+// validateKaraScopeOutput 拒绝目录、符号链接、硬链接以及无法命名的路径。
+func validateKaraScopeOutput(path string) error {
+	if path == "" {
+		return fmt.Errorf("导出输出路径为空")
+	}
+	if strings.HasSuffix(path, "/") || strings.HasSuffix(path, string(os.PathSeparator)) {
+		return fmt.Errorf("导出输出路径是目录: %s", path)
+	}
+	base := filepath.Base(path)
+	if base == "." || base == ".." || base == string(os.PathSeparator) {
+		return fmt.Errorf("导出输出路径缺少文件名: %s", path)
+	}
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("检查导出输出路径 %s: %w", path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("导出输出路径是符号链接: %s", path)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("导出输出路径是目录: %s", path)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("导出输出路径不是普通文件: %s", path)
+	}
+	if n, ok := karaFileNlink(info); ok && n > 1 {
+		return fmt.Errorf("导出输出路径是硬链接（nlink=%d）: %s", n, path)
+	}
+	return nil
+}
+
+// karaFileNlink 读取 Stat_t.Nlink（Unix），Windows 无该字段时返回 false。
+func karaFileNlink(info os.FileInfo) (uint64, bool) {
+	if info == nil {
+		return 0, false
+	}
+	v := reflect.ValueOf(info.Sys())
+	if !v.IsValid() {
+		return 0, false
+	}
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return 0, false
+		}
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return 0, false
+	}
+	f := v.FieldByName("Nlink")
+	if !f.IsValid() {
+		return 0, false
+	}
+	switch f.Kind() {
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return f.Uint(), true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if n := f.Int(); n > 0 {
+			return uint64(n), true
+		}
+	}
+	return 0, false
+}
+
+// writeKaraScopeOutput 同目录临时文件 + rename，避免半截 JSON；写前与
+// rename 前各校验一次目标类型，缩小竞态窗口。
+func writeKaraScopeOutput(path string, data []byte) error {
+	if err := validateKaraScopeOutput(path); err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("创建导出目录: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".kara-scope-*.tmp")
+	if err != nil {
+		return fmt.Errorf("创建导出临时文件: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("设置导出临时文件权限: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("写入导出临时文件: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("同步导出临时文件: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("关闭导出临时文件: %w", err)
+	}
+	if err := validateKaraScopeOutput(path); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("替换导出文件: %w", err)
+	}
+	return nil
 }
 
 // ── 静态资源 ────────────────────────────────────────────────────

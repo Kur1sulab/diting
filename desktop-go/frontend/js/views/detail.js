@@ -282,10 +282,10 @@
       });
       poll = API.poll(function () {
         return refresh().catch(function (err) {
-          // 已加载过的任务中途出错：静默等下一次轮询；404（被删）则停轮询并呈现
+          // 404（被删）则停轮询并呈现；其余错误呈现后继续抛出，交给 API.poll 指数退避
           if (err && err.status === 404) { renderError(err); return false; }
           if (!everLoaded) renderError(err);
-          return true;
+          throw err;
         });
       }, 800);
     },
