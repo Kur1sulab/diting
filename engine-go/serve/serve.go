@@ -731,7 +731,7 @@ func validateKaraScopeOutput(path string) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("导出输出路径不是普通文件: %s", path)
 	}
-	if n, ok := karaFileNlink(info); ok && n > 1 {
+	if n, ok := karaPathNlink(path); ok && n > 1 {
 		return fmt.Errorf("导出输出路径是硬链接（nlink=%d）: %s", n, path)
 	}
 	return nil
